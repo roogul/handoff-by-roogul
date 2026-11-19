@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="{{ craft.app.language }}">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>{{ subject ?? 'Your files'|t('handoff-by-roogul') }}</title>
+    <!--[if mso]>
+    <noscript>
+        <xml>
+            <o:OfficeDocumentSettings>
+                <o:PixelsPerInch>96</o:PixelsPerInch>
+            </o:OfficeDocumentSettings>
+        </xml>
+    </noscript>
+    <![endif]-->
+</head>
+<body style="margin:0;padding:0;background-color:#ffffff;color:#111111;font-family:Arial,Helvetica,sans-serif;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;background-color:#ffffff;">
+        <tr>
+            <td align="center" style="padding:0;">
+                <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;width:100%;max-width:600px;">
+                    <tr>
+                        <td style="padding:48px 40px;font-family:Arial,Helvetica,sans-serif;color:#111111;">
+                            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:0 0 56px;">
+                                <tr>
+                                    <td style="vertical-align:middle;">{% include 'handoff-by-roogul/_emails/_logo' %}</td>
+                                    <td style="vertical-align:middle;text-align:right;font-size:26px;line-height:1.2;letter-spacing:-0.02em;color:#111111;font-family:Arial,Helvetica,sans-serif;">{{ 'Your files'|t('handoff-by-roogul') }}</td>
+                                </tr>
+                            </table>
+
+                            <p style="margin:0 0 12px;font-size:13px;line-height:1.5;color:#9a968f;font-family:Arial,Helvetica,sans-serif;">{{ 'Order {reference} · {date}'|t('handoff-by-roogul', {
+                                reference: order.reference,
+                                date: order.dateCreated|date('d/m/Y')
+                            }) }}</p>
+                            <p style="margin:0 0 12px;font-size:16px;line-height:1.6;color:#46423c;font-family:Arial,Helvetica,sans-serif;">{{ 'Hi,'|t('handoff-by-roogul') }}</p>
+                            <p style="margin:0 0 44px;font-size:16px;line-height:1.6;color:#46423c;font-family:Arial,Helvetica,sans-serif;">{{ 'Thanks for your order from {store}. Your files are ready to download.'|t('handoff-by-roogul', { store: siteName }) }}</p>
+
+                            <p style="margin:0 0 24px;font-size:11px;line-height:1.4;letter-spacing:0.25em;text-transform:uppercase;color:#9a968f;font-family:Arial,Helvetica,sans-serif;">{{ 'Your files'|t('handoff-by-roogul') }}</p>
+
+                            {% for file in files %}
+                                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f7f6f3" style="border-collapse:separate;border-spacing:0;background-color:#f7f6f3;border-radius:12px;margin:0 0 8px;">
+                                    <tr>
+                                        <td style="padding:20px 24px;font-size:16px;line-height:1.4;font-weight:bold;color:#111111;font-family:Arial,Helvetica,sans-serif;">{{ file.filename }}</td>
+                                        <td align="right" style="padding:20px 24px;">
+                                            <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
+                                                <tr>
+                                                    <td bgcolor="#111111" style="border-radius:999px;background-color:#111111;">
+                                                        <a href="{{ file.url }}" style="display:inline-block;padding:14px 24px;font-size:15px;font-weight:bold;line-height:1.2;color:#ffffff;text-decoration:none;font-family:Arial,Helvetica,sans-serif;">{{ 'Download'|t('handoff-by-roogul') }}</a>
+                                                    </td>
+                                                </tr>
+                                            </table>
+                                        </td>
+                                    </tr>
+                                </table>
+                            {% endfor %}
+
+                            <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:24px 0 12px;">
+                                <tr>
+                                    <td bgcolor="#111111" style="border-radius:999px;background-color:#111111;">
+                                        <a href="{{ orderUrl }}" style="display:inline-block;padding:14px 24px;font-size:15px;font-weight:bold;line-height:1.2;color:#ffffff;text-decoration:none;font-family:Arial,Helvetica,sans-serif;">{{ 'View your order'|t('handoff-by-roogul') }}</a>
+                                    </td>
+                                </tr>
+                            </table>
+                            <p style="margin:0 0 44px;font-size:13px;line-height:1.5;color:#9a968f;font-family:Arial,Helvetica,sans-serif;">{{ 'Button not working? Copy this link: {url}'|t('handoff-by-roogul', { url: orderUrl }) }}</p>
+
+                            {% if summary is defined and summary.items is defined %}
+                                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:0 0 8px;">
+                                    <tr>
+                                        <td style="padding:0 0 8px;font-size:11px;letter-spacing:0.25em;text-transform:uppercase;color:#9a968f;font-family:Arial,Helvetica,sans-serif;">{{ 'Order summary'|t('handoff-by-roogul') }}</td>
+                                        <td style="padding:0 0 8px;font-size:11px;letter-spacing:0.25em;text-transform:uppercase;color:#9a968f;text-align:right;width:48px;font-family:Arial,Helvetica,sans-serif;">{{ 'Qty'|t('handoff-by-roogul') }}</td>
+                                        <td style="padding:0 0 8px;font-size:11px;letter-spacing:0.25em;text-transform:uppercase;color:#9a968f;text-align:right;width:96px;font-family:Arial,Helvetica,sans-serif;">{{ 'Amount'|t('handoff-by-roogul') }}</td>
+                                    </tr>
+                                    {% for item in summary.items %}
+                                        <tr>
+                                            <td style="padding:12px 0;font-size:16px;font-weight:bold;color:#111111;vertical-align:top;font-family:Arial,Helvetica,sans-serif;">{{ item.title }}</td>
+                                            <td style="padding:12px 0;font-size:15px;color:#46423c;text-align:right;vertical-align:top;font-family:Arial,Helvetica,sans-serif;">{{ item.qty ?? 1 }}</td>
+                                            <td style="padding:12px 0;font-size:16px;font-weight:bold;color:#111111;text-align:right;vertical-align:top;font-family:Arial,Helvetica,sans-serif;">{{ item.price }}</td>
+                                        </tr>
+                                    {% endfor %}
+                                </table>
+                                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;border-top:1px solid #bcbab5;">
+                                    <tr>
+                                        <td style="padding:18px 0 4px;font-size:24px;font-weight:bold;color:#111111;text-align:right;letter-spacing:-0.01em;font-family:Arial,Helvetica,sans-serif;">{{ summary.total ?? total }}</td>
+                                    </tr>
+                                </table>
+                            {% else %}
+                                <p style="margin:0;font-size:16px;color:#46423c;font-family:Arial,Helvetica,sans-serif;">{{ 'Total {total}'|t('handoff-by-roogul', { total: total }) }}</p>
+                            {% endif %}
+
+                            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:56px 0 0;">
+                                <tr>
+                                    <td style="font-size:12px;line-height:1.5;color:#9a968f;font-family:Arial,Helvetica,sans-serif;">
+                                        <p style="margin:0 0 4px;">{{ 'Sent by {store} because you placed an order. {email}'|t('handoff-by-roogul', {
+                                            store: siteName,
+                                            email: supportEmail ?? ''
+                                        }) }}</p>
+                                        <p style="margin:0;"><a href="https://roogul.com" style="color:#9a968f;text-decoration:none;">Handoff by ROOGUL</a></p>
+                                    </td>
+                                </tr>
+                            </table>
+                        </td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+    </table>
+</body>
+</html>

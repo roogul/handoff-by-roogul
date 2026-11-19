@@ -1,0 +1,12 @@
+{% extends "_layouts/elementindex" %}
+{% set title = "Orders"|t('handoff-by-roogul') %}
+{% set elementType = 'roogul\\handoff\\elements\\Order' %}
+{% set selectedSubnavItem = 'orders' %}
+
+{% css %}
+.shop-order-status { font-weight: 600; }
+.shop-order-status-paid { color: #0f6b3c; }
+.shop-order-status-refunded,
+.shop-order-status-review { color: #9a3412; }
+.shop-order-status-partially_refunded { color: #92400e; }
+{% endcss %}

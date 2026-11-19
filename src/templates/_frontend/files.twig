@@ -1,0 +1,38 @@
+{% set showLimits = showLimits ?? true %}
+<div class="ho-stack">
+{% for line in lines %}
+    {% for file in line.files %}
+        <article class="ho-file">
+            <div class="ho-file__info">
+                <p class="ho-file__name">{{ file.filename }}</p>
+                {% if file.kind or file.sizeLabel %}
+                    <p class="ho-meta">{{ [file.kind, file.sizeLabel]|filter|join(' · ') }}</p>
+                {% endif %}
+                {% if showLimits %}
+                    <p class="ho-meta">
+                        {% if file.available %}
+                            {{ '{remaining} of {limit} downloads left'|t('handoff-by-roogul', { remaining: file.remaining, limit: file.limit }) }}
+                            {% if file.expiresAt %} · {{ 'Expires {when}'|t('handoff-by-roogul', { when: file.expiresAt|date('d/m/Y') }) }}{% endif %}
+                        {% elseif file.reason == 'expired' %}
+                            {{ 'This link has expired.'|t('handoff-by-roogul') }}
+                        {% elseif file.reason == 'limit' %}
+                            {{ 'The download limit has been reached.'|t('handoff-by-roogul') }}
+                        {% elseif file.revoked %}
+                            {{ 'This download is no longer available.'|t('handoff-by-roogul') }}
+                        {% else %}
+                            {{ 'This download is not available.'|t('handoff-by-roogul') }}
+                        {% endif %}
+                    </p>
+                {% endif %}
+            </div>
+            {% if file.available and file.url %}
+                <a class="ho-button" href="{{ file.url }}">{{ 'Download'|t('handoff-by-roogul') }}</a>
+            {% endif %}
+        </article>
+    {% else %}
+        {% if loop.first %}
+            <p class="ho-meta">{{ 'No files were attached to this order.'|t('handoff-by-roogul') }}</p>
+        {% endif %}
+    {% endfor %}
+{% endfor %}
+</div>

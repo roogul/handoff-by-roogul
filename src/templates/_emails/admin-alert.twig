@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="{{ craft.app.language }}">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <title>{{ subject }}</title>
+    <!--[if mso]>
+    <noscript>
+        <xml>
+            <o:OfficeDocumentSettings>
+                <o:PixelsPerInch>96</o:PixelsPerInch>
+            </o:OfficeDocumentSettings>
+        </xml>
+    </noscript>
+    <![endif]-->
+</head>
+<body style="margin:0;padding:0;background-color:#ffffff;color:#111111;font-family:Arial,Helvetica,sans-serif;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
+{% set kind = kind ?? (failed is defined and failed ? 'delivery-failed' : 'alert') %}
+{% set pageTitle = kind == 'delivery-failed'
+    ? 'Delivery failed'|t('handoff-by-roogul')
+    : (kind == 'new-order' ? 'New order'|t('handoff-by-roogul') : subject) %}
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;background-color:#ffffff;">
+        <tr>
+            <td align="center" style="padding:0;">
+                <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;width:100%;max-width:600px;">
+                    <tr>
+                        <td style="padding:48px 40px;font-family:Arial,Helvetica,sans-serif;color:#111111;">
+                            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:0 0 56px;">
+                                <tr>
+                                    <td style="vertical-align:middle;">{% include 'handoff-by-roogul/_emails/_logo' %}</td>
+                                    <td style="vertical-align:middle;text-align:right;font-size:26px;line-height:1.2;letter-spacing:-0.02em;color:#111111;font-family:Arial,Helvetica,sans-serif;">{{ pageTitle }}</td>
+                                </tr>
+                            </table>
+
+                            {% if order %}
+                                <p style="margin:0 0 8px;font-size:13px;line-height:1.5;color:#9a968f;font-family:Arial,Helvetica,sans-serif;">
+                                    {% if kind == 'delivery-failed' %}
+                                        {{ 'Order {reference} · Attempted {when} · {email}'|t('handoff-by-roogul', {
+                                            reference: order.reference,
+                                            when: order.dateUpdated|default(order.dateCreated)|date('d/m/Y H:i'),
+                                            email: order.email
+                                        }) }}
+                                    {% else %}
+                                        {{ 'Order {reference} · {when} · {email}'|t('handoff-by-roogul', {
+                                            reference: order.reference,
+                                            when: order.dateCreated|date('d/m/Y H:i'),
+                                            email: order.email
+                                        }) }}
+                                    {% endif %}
+                                </p>
+                            {% endif %}
+
+                            <p style="margin:0 0 44px;font-size:16px;line-height:1.6;color:#46423c;font-family:Arial,Helvetica,sans-serif;">{{ message }}</p>
+
+                            {% if kind == 'delivery-failed' %}
+                                <p style="margin:0 0 16px;font-size:11px;line-height:1.4;letter-spacing:0.25em;text-transform:uppercase;color:#9a968f;font-family:Arial,Helvetica,sans-serif;">{{ 'Error'|t('handoff-by-roogul') }}</p>
+                                <p style="margin:0 0 44px;font-size:16px;line-height:1.6;color:#46423c;font-family:Arial,Helvetica,sans-serif;">{{ errorMessage ?? message }}</p>
+
+                                <p style="margin:0 0 16px;font-size:11px;line-height:1.4;letter-spacing:0.25em;text-transform:uppercase;color:#9a968f;font-family:Arial,Helvetica,sans-serif;">{{ 'Next step'|t('handoff-by-roogul') }}</p>
+                                <p style="margin:0 0 16px;font-size:16px;line-height:1.6;color:#46423c;font-family:Arial,Helvetica,sans-serif;">{{ 'Check the email settings in Craft, then resend the delivery from the order.'|t('handoff-by-roogul') }}</p>
+                            {% elseif kind == 'new-order' and summary is defined and summary.items is defined %}
+                                <p style="margin:0 0 24px;font-size:11px;line-height:1.4;letter-spacing:0.25em;text-transform:uppercase;color:#9a968f;font-family:Arial,Helvetica,sans-serif;">{{ 'Items'|t('handoff-by-roogul') }}</p>
+                                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:0 0 8px;">
+                                    {% for item in summary.items %}
+                                        <tr>
+                                            <td style="padding:12px 0;font-size:16px;font-weight:bold;color:#111111;font-family:Arial,Helvetica,sans-serif;">{{ item.title }}</td>
+                                            <td style="padding:12px 0;font-size:16px;font-weight:bold;color:#111111;text-align:right;font-family:Arial,Helvetica,sans-serif;">{{ item.price }}</td>
+                                        </tr>
+                                    {% endfor %}
+                                </table>
+                                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;border-top:1px solid #bcbab5;margin:0 0 44px;">
+                                    <tr>
+                                        <td style="padding:18px 0 4px;font-size:24px;font-weight:bold;color:#111111;text-align:right;font-family:Arial,Helvetica,sans-serif;">{{ summary.total }}</td>
+                                    </tr>
+                                </table>
+                            {% endif %}
+
+                            {% if orderCpUrl %}
+                                <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
+                                    <tr>
+                                        <td bgcolor="#111111" style="border-radius:999px;background-color:#111111;">
+                                            <a href="{{ orderCpUrl }}" style="display:inline-block;padding:14px 24px;font-size:15px;font-weight:bold;line-height:1.2;color:#ffffff;text-decoration:none;font-family:Arial,Helvetica,sans-serif;">{{ 'View in Craft'|t('handoff-by-roogul') }}</a>
+                                        </td>
+                                    </tr>
+                                </table>
+                            {% endif %}
+
+                            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:56px 0 0;">
+                                <tr>
+                                    <td style="font-size:12px;line-height:1.5;color:#9a968f;font-family:Arial,Helvetica,sans-serif;">
+                                        <p style="margin:0 0 4px;">{{ 'Sent by Handoff to the admins of {store}.'|t('handoff-by-roogul', { store: siteName ?? 'Craft' }) }}</p>
+                                        <p style="margin:0;"><a href="https://roogul.com" style="color:#9a968f;text-decoration:none;">Handoff by ROOGUL</a></p>
+                                    </td>
+                                </tr>
+                            </table>
+                        </td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+    </table>
+</body>
+</html>

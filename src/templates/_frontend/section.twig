@@ -1,0 +1,12 @@
+{% set label = label ?? '' %}
+{% set showColumns = showColumns ?? false %}
+{% set showQty = showQty ?? true %}
+{% if showColumns %}
+    <div class="ho-section-head" aria-hidden="true">
+        <p class="ho-section-label">{{ label }}</p>
+        {% if showQty %}<span class="ho-section-col ho-section-col--qty">{{ 'Qty'|t('handoff-by-roogul') }}</span>{% endif %}
+        <span class="ho-section-col ho-section-col--amount">{{ 'Amount'|t('handoff-by-roogul') }}</span>
+    </div>
+{% else %}
+    <p class="ho-section-label">{{ label }}</p>
+{% endif %}

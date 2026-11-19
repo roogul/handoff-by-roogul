@@ -1,0 +1,57 @@
+{
+  "name": "roogul/handoff-by-roogul",
+  "description": "Sell ebooks and digital downloads with Stripe Checkout.",
+  "type": "craft-plugin",
+  "keywords": [
+    "craftcms",
+    "stripe",
+    "digital-downloads",
+    "ecommerce"
+  ],
+  "license": "MIT",
+  "require": {
+    "php": "^8.2",
+    "craftcms/cms": "^5.0.0",
+    "stripe/stripe-php": "^16.6 || ^17.0"
+  },
+  "require-dev": {
+    "phpunit/phpunit": "^11.5"
+  },
+  "autoload": {
+    "psr-4": {
+      "roogul\\handoff\\": "src/"
+    }
+  },
+  "autoload-dev": {
+    "psr-4": {
+      "roogul\\handoff\\tests\\": "tests/"
+    }
+  },
+  "extra": {
+    "name": "Handoff by ROOGUL",
+    "handle": "handoff-by-roogul",
+    "class": "roogul\\handoff\\Plugin",
+    "developer": "ROOGUL",
+    "developerUrl": "https://roogul.com",
+    "documentationUrl": "https://github.com/roogul/handoff-by-roogul",
+    "changelogUrl": "https://raw.githubusercontent.com/roogul/handoff-by-roogul/main/CHANGELOG.md"
+  },
+  "support": {
+    "email": "hello@roogul.com",
+    "issues": "https://github.com/roogul/handoff-by-roogul/issues",
+    "source": "https://github.com/roogul/handoff-by-roogul"
+  },
+  "config": {
+    "allow-plugins": {
+      "craftcms/plugin-installer": true,
+      "yiisoft/yii2-composer": true
+    },
+    "sort-packages": true,
+    "optimize-autoloader": true
+  },
+  "minimum-stability": "dev",
+  "prefer-stable": true,
+  "scripts": {
+    "test": "phpunit"
+  }
+}

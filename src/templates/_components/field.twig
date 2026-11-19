@@ -1,0 +1,166 @@
+{% import "_includes/forms" as forms %}
+
+{% set settings = craft.app.plugins.getPlugin('handoff-by-roogul').settings %}
+{% set volume = settings.privateVolumeUid ? craft.app.volumes.getVolumeByUid(settings.privateVolumeUid) : null %}
+
+<div class="shop-product-field">
+    <div class="shop-product-price">
+        {{ forms.textField({
+            label: 'Price ({symbol})'|t('handoff-by-roogul', { symbol: currencySymbol }),
+            id: id ~ '-price',
+            name: name ~ '[price]',
+            value: value.priceInput,
+            required: true,
+            inputmode: 'decimal',
+            placeholder: '12.00',
+            instructions: 'Catalogue / RRP in {currency}. Buyers pay this unless a sale is active.'|t('handoff-by-roogul', { currency: currency }),
+        }) }}
+    </div>
+
+    <div class="shop-product-sale">
+        <h3>{{ 'Sale'|t('handoff-by-roogul') }}</h3>
+        {{ forms.lightswitchField({
+            label: 'Put on sale'|t('handoff-by-roogul'),
+            id: id ~ '-sale-enabled',
+            name: name ~ '[saleEnabled]',
+            on: value.saleEnabled,
+            instructions: 'When on (and within any schedule below), Checkout uses the sale price. Turn off to pause without clearing the fields.'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.textField({
+            label: 'Sale price ({symbol})'|t('handoff-by-roogul', { symbol: currencySymbol }),
+            id: id ~ '-sale-price',
+            name: name ~ '[salePrice]',
+            value: value.salePriceInput,
+            inputmode: 'decimal',
+            placeholder: '9.00',
+            instructions: 'Must be lower than the catalogue price. Synced to Stripe as a separate Price.'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.dateTimeField({
+            label: 'Sale starts'|t('handoff-by-roogul'),
+            id: id ~ '-sale-starts',
+            name: name ~ '[saleStartsAt]',
+            value: value.saleStartDate,
+            instructions: 'Optional. Leave blank to start immediately when “Put on sale” is on.'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.dateTimeField({
+            label: 'Sale ends'|t('handoff-by-roogul'),
+            id: id ~ '-sale-ends',
+            name: name ~ '[saleEndsAt]',
+            value: value.saleEndDate,
+            instructions: 'Optional. Leave blank for no end. After this time, Checkout returns to the catalogue price automatically.'|t('handoff-by-roogul'),
+        }) }}
+        {% if value.isOnSale %}
+            <p class="success">{{ 'Sale is live right now.'|t('handoff-by-roogul') }}</p>
+        {% elseif value.saleEnabled and value.salePrice %}
+            <p class="light">{{ 'Sale is configured but not currently live (check the schedule).'|t('handoff-by-roogul') }}</p>
+        {% endif %}
+    </div>
+
+    {% if volume %}
+        {{ forms.elementSelectField({
+            label: 'Files'|t('handoff-by-roogul'),
+            id: id ~ '-files',
+            name: name ~ '[files]',
+            elementType: 'craft\\elements\\Asset',
+            elements: value.assets,
+            sources: ['volume:' ~ volume.uid],
+            criteria: { volumeId: volume.id },
+            viewMode: 'list',
+            limit: null,
+            instructions: 'Only files from the private volume “{name}”.'|t('handoff-by-roogul', { name: volume.name }),
+        }) }}
+    {% else %}
+        <p class="warning">{{ 'Choose a private volume in Handoff settings before adding files.'|t('handoff-by-roogul') }}</p>
+    {% endif %}
+
+    <details class="shop-product-advanced">
+        <summary>{{ 'Advanced'|t('handoff-by-roogul') }}</summary>
+        <div class="shop-product-advanced-body">
+            {{ forms.textField({
+                label: 'Stripe tax code'|t('handoff-by-roogul'),
+                id: id ~ '-tax',
+                name: name ~ '[taxCode]',
+                value: value.taxCode,
+                instructions: 'Defaults to txcd_10302000 (ebooks).'|t('handoff-by-roogul'),
+            }) }}
+            {{ forms.textField({
+                label: 'Download limit'|t('handoff-by-roogul'),
+                id: id ~ '-limit',
+                name: name ~ '[downloadLimit]',
+                value: value.downloadLimit,
+                type: 'number',
+                min: 1,
+                placeholder: settings.defaultDownloadLimit,
+                instructions: 'Leave blank to use the plugin default ({n}).'|t('handoff-by-roogul', { n: settings.defaultDownloadLimit }),
+            }) }}
+            {{ forms.textField({
+                label: 'Download expiry (days)'|t('handoff-by-roogul'),
+                id: id ~ '-expiry',
+                name: name ~ '[downloadExpiryDays]',
+                value: value.downloadExpiryDays,
+                type: 'number',
+                min: 1,
+                placeholder: settings.defaultDownloadExpiryDays,
+                instructions: 'Leave blank to use the plugin default ({n} days).'|t('handoff-by-roogul', { n: settings.defaultDownloadExpiryDays }),
+            }) }}
+            {{ forms.textField({
+                label: 'Offer price ({symbol})'|t('handoff-by-roogul', { symbol: currencySymbol }),
+                id: id ~ '-offer-price',
+                name: name ~ '[offerPrice]',
+                value: value.offerPriceInput,
+                inputmode: 'decimal',
+                placeholder: '9.00',
+                instructions: 'Optional. Used when this product is added as an upsell on another product’s offer step. Must be lower than the catalogue price.'|t('handoff-by-roogul'),
+            }) }}
+            {{ forms.elementSelectField({
+                label: 'Offer upsells'|t('handoff-by-roogul'),
+                id: id ~ '-upsells',
+                name: name ~ '[upsells]',
+                elementType: 'craft\\elements\\Entry',
+                elements: value.upsellEntries,
+                viewMode: 'list',
+                limit: null,
+                instructions: 'Products offered after Buy now, before Stripe Checkout. Each upsell needs its own offer price synced to Stripe.'|t('handoff-by-roogul'),
+            }) }}
+        </div>
+    </details>
+
+    <div class="shop-product-sync meta">
+        <h3>{{ 'Stripe'|t('handoff-by-roogul') }}</h3>
+        {% if value.syncStatus == 'error' %}
+            <p class="error">{{ value.syncError }}</p>
+        {% elseif value.syncStatus == 'synced' %}
+            <p class="success">{{ 'Synced'|t('handoff-by-roogul') }}</p>
+        {% elseif value.syncStatus == 'archived' %}
+            <p class="light">{{ 'Archived in Stripe'|t('handoff-by-roogul') }}</p>
+        {% else %}
+            <p class="light">{{ 'Waiting to sync. Saving the entry queues the update.'|t('handoff-by-roogul') }}</p>
+        {% endif %}
+        {% if value.stripeProductId %}
+            <p><code>{{ value.stripeProductId }}</code></p>
+            {% if stripeProductUrl %}
+                <p><a href="{{ stripeProductUrl }}" target="_blank" rel="noopener">{{ 'View in Stripe'|t('handoff-by-roogul') }}</a></p>
+            {% endif %}
+        {% endif %}
+        {% if value.stripePriceId %}
+            <p class="light">{{ 'Catalogue'|t('handoff-by-roogul') }} <code>{{ value.stripePriceId }}</code></p>
+        {% endif %}
+        {% if value.stripeOfferPriceId %}
+            <p class="light">{{ 'Offer'|t('handoff-by-roogul') }} <code>{{ value.stripeOfferPriceId }}</code></p>
+        {% endif %}
+        {% if value.stripeSalePriceId %}
+            <p class="light">{{ 'Sale'|t('handoff-by-roogul') }} <code>{{ value.stripeSalePriceId }}</code></p>
+        {% endif %}
+    </div>
+</div>
+
+{% css %}
+.shop-product-field .shop-product-sale { margin-top: 16px; padding-top: 12px; border-top: 1px solid #e5e7eb; }
+.shop-product-field .shop-product-sale h3 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; }
+.shop-product-field .shop-product-advanced { margin-top: 14px; }
+.shop-product-field summary { cursor: pointer; font-weight: 600; }
+.shop-product-advanced-body { padding-top: 10px; }
+.shop-product-sync { margin-top: 16px; }
+.shop-product-sync h3 { margin-bottom: 6px; }
+.shop-product-sync code { font-size: 12px; }
+{% endcss %}

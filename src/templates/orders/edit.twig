@@ -1,0 +1,116 @@
+{% extends "_layouts/cp" %}
+{% set selectedSubnavItem = 'orders' %}
+{% import "_includes/forms" as forms %}
+
+{% block actionButton %}{% endblock %}
+
+{% block content %}
+    <div class="shop-order">
+        {% if order.needsReview %}
+            <div class="shop-banner">
+                {{ 'This order needs review.'|t('handoff-by-roogul') }}
+                {% if order.reviewReason %} {{ order.reviewReason }}{% endif %}
+            </div>
+        {% endif %}
+
+        <div class="shop-order-grid">
+            <section class="pane">
+                <h2>{{ 'Payment'|t('handoff-by-roogul') }}</h2>
+                <dl>
+                    <div><dt>{{ 'Email'|t('handoff-by-roogul') }}</dt><dd>{{ order.email }}</dd></div>
+                    <div><dt>{{ 'Status'|t('handoff-by-roogul') }}</dt><dd>{{ order.statusLabel }}</dd></div>
+                    <div><dt>{{ 'Subtotal'|t('handoff-by-roogul') }}</dt><dd>{{ subtotal }}</dd></div>
+                    <div><dt>{{ 'Tax'|t('handoff-by-roogul') }}</dt><dd>{{ tax }}</dd></div>
+                    <div><dt>{{ 'Total'|t('handoff-by-roogul') }}</dt><dd>{{ total }}</dd></div>
+                    <div><dt>{{ 'Date'|t('handoff-by-roogul') }}</dt><dd>{{ order.dateCreated|datetime }}</dd></div>
+                </dl>
+                {% if stripePaymentUrl %}
+                    <p><a class="btn" href="{{ stripePaymentUrl }}" target="_blank" rel="noopener">{{ 'View in Stripe'|t('handoff-by-roogul') }}</a></p>
+                {% endif %}
+            </section>
+
+            <section class="pane">
+                <h2>{{ 'Consent'|t('handoff-by-roogul') }}</h2>
+                {% if order.consentAcceptedAt %}
+                    <p>{{ 'Accepted {when}'|t('handoff-by-roogul', { when: order.consentAcceptedAt|datetime }) }}</p>
+                    <blockquote>{{ order.consentText }}</blockquote>
+                {% else %}
+                    <p class="warning">{{ 'No waiver was recorded. Downloads were not issued.'|t('handoff-by-roogul') }}</p>
+                {% endif %}
+                <p>{{ 'Marketing opt-in'|t('handoff-by-roogul') }}:
+                    {{ order.marketingOptIn ? 'Yes'|t('handoff-by-roogul') : 'No'|t('handoff-by-roogul') }}
+                </p>
+            </section>
+        </div>
+
+        <section class="pane">
+            <h2>{{ 'Downloads'|t('handoff-by-roogul') }}</h2>
+            {% for line in lines %}
+                <h3>{{ line.title }} <span class="light">{{ line.price }}</span></h3>
+                {% if line.files %}
+                    <table class="data fullwidth">
+                        <thead>
+                            <tr>
+                                <th>{{ 'File'|t('handoff-by-roogul') }}</th>
+                                <th>{{ 'Used'|t('handoff-by-roogul') }}</th>
+                                <th>{{ 'Expires'|t('handoff-by-roogul') }}</th>
+                                <th>{{ 'Last download'|t('handoff-by-roogul') }}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for file in line.files %}
+                                <tr>
+                                    <td>{{ file.filename }}{% if file.revoked %} · {{ 'Revoked'|t('handoff-by-roogul') }}{% endif %}</td>
+                                    <td>{{ file.downloadCount }} / {{ file.limit }}</td>
+                                    <td>{{ file.expiresAt ? file.expiresAt|date('Y-m-d H:i') : '—' }}</td>
+                                    <td>{{ file.lastDownloadedAt ? file.lastDownloadedAt|date('Y-m-d H:i') : '—' }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                {% else %}
+                    <p class="light">{{ 'No files were granted.'|t('handoff-by-roogul') }}</p>
+                {% endif %}
+            {% endfor %}
+        </section>
+
+        {% if canManage %}
+            <div class="shop-order-actions buttons">
+                <form method="post" action="{{ actionUrl('handoff-by-roogul/order-actions/resend') }}">
+                    {{ csrfInput() }}
+                    {{ actionInput('handoff-by-roogul/order-actions/resend') }}
+                    {{ hiddenInput('orderId', order.id) }}
+                    {{ redirectInput(craft.app.request.url) }}
+                    <button class="btn" type="submit">{{ 'Resend delivery email'|t('handoff-by-roogul') }}</button>
+                </form>
+                <form method="post" action="{{ actionUrl('handoff-by-roogul/order-actions/revoke') }}">
+                    {{ csrfInput() }}
+                    {{ actionInput('handoff-by-roogul/order-actions/revoke') }}
+                    {{ hiddenInput('orderId', order.id) }}
+                    {{ redirectInput(craft.app.request.url) }}
+                    <button class="btn" type="submit" data-confirm="{{ 'Revoke every download for this order?'|t('handoff-by-roogul') }}">{{ 'Revoke downloads'|t('handoff-by-roogul') }}</button>
+                </form>
+                <form method="post" action="{{ actionUrl('handoff-by-roogul/order-actions/reset') }}">
+                    {{ csrfInput() }}
+                    {{ actionInput('handoff-by-roogul/order-actions/reset') }}
+                    {{ hiddenInput('orderId', order.id) }}
+                    {{ redirectInput(craft.app.request.url) }}
+                    <button class="btn" type="submit">{{ 'Reset download count'|t('handoff-by-roogul') }}</button>
+                </form>
+            </div>
+        {% endif %}
+    </div>
+{% endblock %}
+
+{% css %}
+.shop-order-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+.shop-order dl { display: grid; gap: 8px; }
+.shop-order dl div { display: grid; grid-template-columns: 120px 1fr; gap: 8px; }
+.shop-order dt { color: #6b6560; }
+.shop-banner { background: #fff4e8; border: 1px solid #f0d2b0; padding: 12px 14px; border-radius: 6px; margin-bottom: 16px; }
+.shop-order-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.shop-order blockquote { margin: 8px 0 0; color: #3f3a36; }
+@media (max-width: 800px) {
+    .shop-order-grid { grid-template-columns: 1fr; }
+}
+{% endcss %}

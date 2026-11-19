@@ -1,0 +1,54 @@
+<?php
+
+declare(strict_types=1);
+
+namespace roogul\handoff\stripe;
+
+final class CheckoutRequest
+{
+    /**
+     * @param list<CheckoutLine> $lines
+     */
+    public function __construct(
+        public readonly array $lines,
+        public readonly int $entryId,
+        public readonly int $siteId,
+        public readonly string $consentMessage,
+        public readonly string $consentTextVersion,
+        public readonly string $successUrl,
+        public readonly string $cancelUrl,
+        public readonly bool $allowPromotionCodes,
+        public readonly bool $marketingOptIn = false,
+    ) {
+    }
+
+    /**
+     * @param list<CheckoutLine> $lines
+     */
+    public static function fromLegacyPrice(
+        string $stripePriceId,
+        int $entryId,
+        int $siteId,
+        string $consentMessage,
+        string $consentTextVersion,
+        string $successUrl,
+        string $cancelUrl,
+        bool $allowPromotionCodes,
+        array $lines = [],
+        bool $marketingOptIn = false,
+    ): self {
+        $resolved = $lines !== [] ? $lines : [new CheckoutLine($stripePriceId, $entryId)];
+
+        return new self(
+            $resolved,
+            $entryId,
+            $siteId,
+            $consentMessage,
+            $consentTextVersion,
+            $successUrl,
+            $cancelUrl,
+            $allowPromotionCodes,
+            $marketingOptIn,
+        );
+    }
+}

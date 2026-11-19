@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="{{ craft.app.language }}">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>{{ 'Download'|t('handoff-by-roogul') }} — {{ siteName ?? 'Handoff' }}</title>
+    {% include 'handoff-by-roogul/_frontend/styles' %}
+</head>
+<body class="ho-body">
+{% set reason = reason ?? 'unknown' %}
+{% set heading = heading ?? (
+    reason == 'expired' ? 'Link expired'|t('handoff-by-roogul') :
+    (reason == 'limit' ? 'Download limit reached'|t('handoff-by-roogul') :
+    'File not found'|t('handoff-by-roogul'))
+) %}
+{% set explanation = explanation ?? message %}
+{% set contactFirst = reason == 'expired' or reason == 'limit' %}
+{% set store = siteName ?? 'store'|t('handoff-by-roogul') %}
+{% set contactLabel = 'Contact {store}'|t('handoff-by-roogul', { store: store }) %}
+{% set resendLabel = 'Resend my order email'|t('handoff-by-roogul') %}
+{% set contactHref = supportEmail is defined and supportEmail ? 'mailto:' ~ supportEmail : siteUrl('handoff/resend') %}
+{% set resendHref = siteUrl('handoff/resend') %}
+<div class="ho-shell">
+    {% include 'handoff-by-roogul/_frontend/header' with { pageTitle: 'Download'|t('handoff-by-roogul') } %}
+
+    <div class="ho-content">
+        <div class="ho-section ho-section--tight">
+            {% if metaLine is defined and metaLine %}
+                <p class="ho-meta">{{ metaLine }}</p>
+            {% endif %}
+            <p class="ho-heading">{{ heading }}</p>
+            <p class="ho-lede">{{ explanation }}</p>
+        </div>
+
+        <div class="ho-actions">
+            {% if contactFirst %}
+                <a class="ho-button" href="{{ contactHref }}">{{ contactLabel }}</a>
+                <a class="ho-link" href="{{ resendHref }}">{{ resendLabel }}</a>
+            {% else %}
+                <a class="ho-button" href="{{ resendHref }}">{{ resendLabel }}</a>
+                <a class="ho-link" href="{{ contactHref }}">{{ contactLabel }}</a>
+            {% endif %}
+        </div>
+    </div>
+
+    {% include 'handoff-by-roogul/_frontend/footer' %}
+</div>
+</body>
+</html>

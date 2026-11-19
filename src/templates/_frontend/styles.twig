@@ -1,0 +1,7 @@
+<link rel="preconnect" href="https://api.fontshare.com" crossorigin>
+<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700&display=swap">
+{% if storefrontAssetBase is defined and storefrontAssetBase %}
+    <link rel="stylesheet" href="{{ storefrontAssetBase }}/storefront.css">
+{% else %}
+    {% include 'handoff-by-roogul/_frontend/styles-inline' %}
+{% endif %}

@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="{{ craft.app.language }}">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>{{ 'Extras'|t('handoff-by-roogul') }} — {{ siteName }}</title>
+    {% include 'handoff-by-roogul/_frontend/styles' %}
+</head>
+<body class="ho-body">
+{% set primaryProduct = products.value(entry) %}
+{% set basketAmount = primaryProduct ? (primaryProduct.effectivePrice() ?? 0) : 0 %}
+<div class="ho-shell">
+    {% include 'handoff-by-roogul/_frontend/header' with { pageTitle: 'Extras'|t('handoff-by-roogul') } %}
+
+    <div class="ho-content">
+        <p class="ho-lede">{{ 'Choose any extras before checkout. Anything you add arrives with the rest of your order.'|t('handoff-by-roogul') }}</p>
+
+        {% set error = craft.app.session.getFlash('error') %}
+        {% if error %}
+            <p class="ho-note" role="alert">{{ error }}</p>
+        {% endif %}
+
+        <section class="ho-section">
+            {% include 'handoff-by-roogul/_frontend/section' with {
+                label: 'Your basket'|t('handoff-by-roogul'),
+                showColumns: true
+            } %}
+            <div class="ho-table">
+                <div class="ho-table__row">
+                    <div class="ho-table__desc">
+                        <p class="ho-table__title">{{ entry.title }}</p>
+                    </div>
+                    <div class="ho-table__qty">1</div>
+                    <div class="ho-table__amount">{{ craft.handoff.price(entry) }}</div>
+                </div>
+            </div>
+        </section>
+
+        <form method="post" action="{{ actionUrl('handoff-by-roogul/checkout/create') }}" class="ho-offer-form" id="ho-offer-form">
+            {{ csrfInput() }}
+            {{ actionInput('handoff-by-roogul/checkout/create') }}
+            {{ hiddenInput('entryId', entry.id) }}
+
+            <section class="ho-section">
+                {% include 'handoff-by-roogul/_frontend/section' with {
+                    label: (upsells|length == 1 ? 'Extra'|t('handoff-by-roogul') : 'Extras'|t('handoff-by-roogul'))
+                } %}
+                <div class="ho-stack" id="ho-offer-list">
+                    {% for upsell in upsells %}
+                        {% set upsellProduct = products.value(upsell) %}
+                        {% set amount = upsellProduct and upsellProduct.offerPrice ? upsellProduct.offerPrice : 0 %}
+                        <label class="ho-offer-card" data-amount="{{ amount }}">
+                            <input type="checkbox" name="upsellEntryIds[]" value="{{ upsell.id }}">
+                            <div class="ho-offer-card__image" aria-hidden="true">{{ 'Image'|t('handoff-by-roogul') }}</div>
+                            <div class="ho-offer-card__info">
+                                <p class="ho-table__title">{{ upsell.title }}</p>
+                                {% if upsellProduct and craft.handoff.regularPrice(upsell) and craft.handoff.offerPrice(upsell) %}
+                                    <p class="ho-meta"><s>{{ craft.handoff.regularPrice(upsell) }}</s> {{ craft.handoff.offerPrice(upsell) }}</p>
+                                {% else %}
+                                    <p class="ho-meta">{{ craft.handoff.offerPrice(upsell) }}</p>
+                                {% endif %}
+                            </div>
+                            <div class="ho-offer-card__action">
+                                <p class="ho-table__title">{{ craft.handoff.offerPrice(upsell) }}</p>
+                                <span class="ho-offer-card__select">
+                                    <span class="ho-check" aria-hidden="true">
+                                        <svg class="ho-tick" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true" hidden><path d="M2.5 6.2L5 8.5L9.5 3.5" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke="white"/></svg>
+                                    </span>
+                                    <span class="ho-select-label">{{ 'Add'|t('handoff-by-roogul') }}</span>
+                                </span>
+                            </div>
+                        </label>
+                    {% endfor %}
+                </div>
+            </section>
+
+            <section class="ho-section">
+                <div class="ho-totals">
+                    <div class="ho-total-row">
+                        <p class="ho-total-row__label">{{ 'Basket'|t('handoff-by-roogul') }}</p>
+                        <p class="ho-total-row__value" id="ho-basket-total">{{ craft.handoff.price(entry) }}</p>
+                    </div>
+                    <div class="ho-total-row">
+                        <p class="ho-total-row__label" id="ho-extras-label">{{ 'Extras'|t('handoff-by-roogul') }}</p>
+                        <p class="ho-total-row__value" id="ho-extras-total">—</p>
+                    </div>
+                    <div class="ho-total-row ho-total-row--sum">
+                        <p class="ho-total-row__value" id="ho-grand-total" aria-label="{{ 'Total'|t('handoff-by-roogul') }}">{{ craft.handoff.price(entry) }}</p>
+                    </div>
+                </div>
+
+                {% if collectMarketingConsent %}
+                    <label class="ho-marketing">
+                        <input class="ho-marketing__input" type="checkbox" name="marketingOptIn" value="1"{% if marketingOptIn %} checked{% endif %}>
+                        <span class="ho-check" aria-hidden="true">
+                            <svg class="ho-tick" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.5 6.2L5 8.5L9.5 3.5" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke="white"/></svg>
+                        </span>
+                        <span class="ho-marketing__label">{{ marketingConsentLabel }}</span>
+                    </label>
+                {% endif %}
+
+                <div class="ho-actions ho-actions--end">
+                    <button type="button" class="ho-link" id="ho-no-thanks">{{ 'No thanks'|t('handoff-by-roogul') }}</button>
+                    <button type="submit" class="ho-button">{{ 'Continue to checkout'|t('handoff-by-roogul') }}</button>
+                </div>
+                <p class="ho-note ho-note--end">{{ 'Payment is taken on the next step. “No thanks” continues to checkout with your basket as it is.'|t('handoff-by-roogul') }}</p>
+            </section>
+        </form>
+    </div>
+
+    {% include 'handoff-by-roogul/_frontend/footer' %}
+</div>
+<script>
+(function () {
+    var form = document.getElementById('ho-offer-form');
+    if (!form) return;
+    var basket = {{ basketAmount|json_encode|raw }};
+    var cards = Array.prototype.slice.call(form.querySelectorAll('.ho-offer-card'));
+    var extrasLabel = document.getElementById('ho-extras-label');
+    var extrasTotal = document.getElementById('ho-extras-total');
+    var grandTotal = document.getElementById('ho-grand-total');
+    var addLabel = {{ 'Add'|t('handoff-by-roogul')|json_encode|raw }};
+    var addedLabel = {{ 'Added'|t('handoff-by-roogul')|json_encode|raw }};
+    var extrasWord = {{ 'Extras'|t('handoff-by-roogul')|json_encode|raw }};
+
+    function money(minor) {
+        try {
+            return new Intl.NumberFormat(undefined, { style: 'currency', currency: {{ (primaryProduct.currency ?? 'GBP')|json_encode|raw }} }).format(minor / 100);
+        } catch (e) {
+            return (minor / 100).toFixed(2);
+        }
+    }
+
+    function sync() {
+        var extras = 0;
+        var count = 0;
+        cards.forEach(function (card) {
+            var input = card.querySelector('input');
+            var selected = input && input.checked;
+            card.classList.toggle('is-selected', selected);
+            var tick = card.querySelector('.ho-tick');
+            if (tick) tick.hidden = !selected;
+            var label = card.querySelector('.ho-select-label');
+            if (label) label.textContent = selected ? addedLabel : addLabel;
+            if (selected) {
+                extras += Number(card.getAttribute('data-amount') || 0);
+                count += 1;
+            }
+        });
+        if (extrasLabel) {
+            extrasLabel.textContent = count ? extrasWord + ' (' + count + ')' : extrasWord;
+        }
+        if (extrasTotal) extrasTotal.textContent = money(extras);
+        if (grandTotal) grandTotal.textContent = money(basket + extras);
+    }
+
+    cards.forEach(function (card) {
+        var input = card.querySelector('input');
+        if (input) input.addEventListener('change', sync);
+    });
+
+    var noThanks = document.getElementById('ho-no-thanks');
+    if (noThanks) {
+        noThanks.addEventListener('click', function () {
+            cards.forEach(function (card) {
+                var input = card.querySelector('input');
+                if (input) input.checked = false;
+            });
+            sync();
+            form.requestSubmit ? form.requestSubmit() : form.submit();
+        });
+    }
+
+    sync();
+})();
+</script>
+</body>
+</html>

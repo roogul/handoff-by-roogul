@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="{{ craft.app.language }}">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>{{ 'Resend email'|t('handoff-by-roogul') }} — {{ siteName }}</title>
+    {% include 'handoff-by-roogul/_frontend/styles' %}
+</head>
+<body class="ho-body">
+{% set notice = craft.app.session.getFlash('notice') %}
+{% set error = craft.app.session.getFlash('error') %}
+<div class="ho-shell">
+    {% include 'handoff-by-roogul/_frontend/header' with { pageTitle: 'Resend email'|t('handoff-by-roogul') } %}
+
+    <div class="ho-content">
+        {% if notice %}
+            <section class="ho-section ho-section--tight">
+                {% include 'handoff-by-roogul/_frontend/section' with { label: 'Sent'|t('handoff-by-roogul') } %}
+                <p class="ho-heading">{{ 'Check your inbox'|t('handoff-by-roogul') }}</p>
+                <p class="ho-lede">{{ notice }}</p>
+                <a class="ho-link" href="{{ siteUrl('handoff/resend') }}">{{ 'Try a different email'|t('handoff-by-roogul') }}</a>
+            </section>
+        {% else %}
+            <p class="ho-lede">{{ 'Enter the email you used at checkout and we’ll send your order email again. Add your order number if you have it.'|t('handoff-by-roogul') }}</p>
+
+            <section class="ho-section">
+                {% include 'handoff-by-roogul/_frontend/section' with { label: 'Your details'|t('handoff-by-roogul') } %}
+                <form class="ho-form" method="post">
+                    {{ csrfInput() }}
+                    {{ actionInput('handoff-by-roogul/orders/resend') }}
+                    {{ redirectInput(siteUrl('handoff/resend')) }}
+
+                    <div class="ho-field{% if error %} is-error{% endif %}">
+                        <label class="ho-field__label" for="email">{{ 'Email address'|t('handoff-by-roogul') }}</label>
+                        <input class="ho-field__control" id="email" type="email" name="email" required autocomplete="email" placeholder="name@example.com" value="{{ craft.app.request.getBodyParam('email') }}">
+                        {% if error %}
+                            <p class="ho-field__help">{{ error }}</p>
+                        {% endif %}
+                    </div>
+
+                    <div class="ho-field">
+                        <label class="ho-field__label" for="reference">{{ 'Order number (optional)'|t('handoff-by-roogul') }}</label>
+                        <input class="ho-field__control" id="reference" type="text" name="reference" autocomplete="off" placeholder="#0000" value="{{ craft.app.request.getBodyParam('reference') }}">
+                        <p class="ho-field__help">{{ 'Optional. It helps us find the right order.'|t('handoff-by-roogul') }}</p>
+                    </div>
+
+                    <button class="ho-button" type="submit">{{ 'Resend my order email'|t('handoff-by-roogul') }}</button>
+                </form>
+            </section>
+        {% endif %}
+    </div>
+
+    {% include 'handoff-by-roogul/_frontend/footer' %}
+</div>
+</body>
+</html>

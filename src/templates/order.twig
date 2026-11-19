@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="{{ craft.app.language }}">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>{{ 'Your order'|t('handoff-by-roogul') }} — {{ siteName }}</title>
+    {% include 'handoff-by-roogul/_frontend/styles' %}
+</head>
+<body class="ho-body">
+<div class="ho-shell">
+    {% include 'handoff-by-roogul/_frontend/header' with { pageTitle: 'Your order'|t('handoff-by-roogul') } %}
+
+    <div class="ho-content">
+        <div class="ho-section ho-section--tight">
+            <p class="ho-meta">{{ 'Order {reference} · {date} · {email}'|t('handoff-by-roogul', {
+                reference: order.reference,
+                date: order.dateCreated|date('d/m/Y'),
+                email: order.email
+            }) }}</p>
+            <p class="ho-lede">{{ 'Your files and order details. This link is private to you, so keep it safe.'|t('handoff-by-roogul') }}</p>
+            {% if order.needsReview %}
+                <p class="ho-note">{{ 'We’re confirming this order and will email you if anything else is needed.'|t('handoff-by-roogul') }}</p>
+            {% endif %}
+        </div>
+
+        <section class="ho-section">
+            {% include 'handoff-by-roogul/_frontend/section' with { label: 'Files'|t('handoff-by-roogul') } %}
+            {% include 'handoff-by-roogul/_frontend/files' with { lines: lines } %}
+            <p class="ho-note">{{ 'Each file has a set number of downloads and an expiry date, shown under its name.'|t('handoff-by-roogul') }}</p>
+        </section>
+
+        {% if summary is defined and summary %}
+            <section class="ho-section">
+                {% include 'handoff-by-roogul/_frontend/section' with {
+                    label: 'Order details'|t('handoff-by-roogul'),
+                    showColumns: true
+                } %}
+                {% include 'handoff-by-roogul/_frontend/order-summary' with { summary: summary, items: summary.items } %}
+            </section>
+        {% endif %}
+
+        <section class="ho-section ho-section--tight">
+            {% include 'handoff-by-roogul/_frontend/section' with { label: 'Resend'|t('handoff-by-roogul') } %}
+            <p class="ho-lede">{{ 'Lost the email? We’ll send it again to the address on your order. Download counts and expiry dates stay the same.'|t('handoff-by-roogul') }}</p>
+            <a class="ho-link ho-link--accent" href="{{ resendUrl ?? siteUrl('handoff/resend') }}">{{ 'Resend my order email'|t('handoff-by-roogul') }}</a>
+        </section>
+    </div>
+
+    {% include 'handoff-by-roogul/_frontend/footer' %}
+</div>
+</body>
+</html>

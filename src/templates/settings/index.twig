@@ -1,0 +1,482 @@
+{% extends "_layouts/cp" %}
+{% set title = "Settings"|t('handoff-by-roogul') %}
+{% set selectedSubnavItem = 'settings' %}
+{% import "_includes/forms" as forms %}
+
+{% if fullPageForm %}
+    {% set mainFormAttributes = {
+        action: actionUrl('handoff-by-roogul/settings/save'),
+    } %}
+{% endif %}
+
+{% block content %}
+    {% if fullPageForm %}
+        {{ hiddenInput('tab', selectedTab) }}
+    {% endif %}
+
+    {% if selectedTab == 'setup' and readiness %}
+        <div class="shop-setup">
+            {% if readiness.complete %}
+                <p class="shop-setup-banner shop-setup-banner--ok">{{ 'Required setup steps are done. Warnings below are still worth clearing before you sell.'|t('handoff-by-roogul') }}</p>
+            {% else %}
+                <p class="shop-setup-banner">{{ 'Finish the items marked Required before selling. The Health tab covers ongoing webhook and sync status.'|t('handoff-by-roogul') }}</p>
+            {% endif %}
+
+            <ol class="shop-checklist">
+                {% for step in readiness.steps %}
+                    <li class="shop-checklist__item shop-checklist__item--{{ step.status }}">
+                        <div class="shop-checklist__status" aria-hidden="true">
+                            {% if step.status == 'done' %}✓{% elseif step.status == 'warn' %}!{% else %}○{% endif %}
+                        </div>
+                        <div class="shop-checklist__body">
+                            <div class="shop-checklist__title">
+                                <strong>{{ step.label|t('handoff-by-roogul') }}</strong>
+                                <span class="shop-checklist__badge">
+                                    {% if step.status == 'done' %}
+                                        {{ 'Done'|t('handoff-by-roogul') }}
+                                    {% elseif step.status == 'warn' %}
+                                        {{ 'Recommended'|t('handoff-by-roogul') }}
+                                    {% else %}
+                                        {{ 'Required'|t('handoff-by-roogul') }}
+                                    {% endif %}
+                                </span>
+                            </div>
+                            <p>{{ step.detail|t('handoff-by-roogul') }}</p>
+                            {% if step.actionUrl and step.status != 'done' %}
+                                <p><a href="{{ step.actionUrl }}">{{ 'Open'|t('handoff-by-roogul') }}</a></p>
+                            {% endif %}
+                        </div>
+                    </li>
+                {% endfor %}
+            </ol>
+
+            <section class="pane">
+                <h2>{{ 'Webhook endpoint'|t('handoff-by-roogul') }}</h2>
+                <div class="shop-copy-row">
+                    <code id="shop-webhook-url-setup" class="shop-copy-value">{{ readiness.webhookUrl }}</code>
+                    <button type="button" class="btn small shop-copy-btn" data-copy-target="shop-webhook-url-setup">{{ 'Copy'|t('handoff-by-roogul') }}</button>
+                </div>
+                <p class="light">{{ 'Subscribe to these events:'|t('handoff-by-roogul') }}</p>
+                <ul class="shop-event-list">
+                    {% for event in readiness.webhookEvents %}
+                        <li><code>{{ event }}</code></li>
+                    {% endfor %}
+                </ul>
+                <div class="buttons">
+                    <button type="button" class="btn small shop-copy-btn" data-copy-text="{{ readiness.webhookEvents|join('\n')|e('html_attr') }}">{{ 'Copy event list'|t('handoff-by-roogul') }}</button>
+                </div>
+            </section>
+        </div>
+    {% elseif selectedTab == 'stripe' %}
+        <div class="shop-mode shop-mode-{{ mode }}">{{ mode == 'live' ? 'Live'|t('handoff-by-roogul') : (mode == 'test' ? 'Test'|t('handoff-by-roogul') : 'Key not detected'|t('handoff-by-roogul')) }}</div>
+        {{ forms.autosuggestField({
+            label: 'Secret key'|t('handoff-by-roogul'),
+            id: 'stripeSecretKey',
+            name: 'settings[stripeSecretKey]',
+            value: settings.stripeSecretKey,
+            suggestEnvVars: true,
+            required: true,
+            errors: settings.getErrors('stripeSecretKey'),
+            instructions: 'Environment variable only, for example $STRIPE_SECRET_KEY.'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.autosuggestField({
+            label: 'Webhook signing secret'|t('handoff-by-roogul'),
+            id: 'stripeWebhookSecret',
+            name: 'settings[stripeWebhookSecret]',
+            value: settings.stripeWebhookSecret,
+            suggestEnvVars: true,
+            required: true,
+            errors: settings.getErrors('stripeWebhookSecret'),
+            instructions: 'Environment variable only, for example $STRIPE_WEBHOOK_SECRET.'|t('handoff-by-roogul'),
+        }) }}
+        <div class="field">
+            <div class="heading"><label for="webhookUrl">{{ 'Webhook URL'|t('handoff-by-roogul') }}</label></div>
+            <div class="shop-copy-row">
+                <input type="text" id="webhookUrl" class="text fullwidth" value="{{ webhookUrl }}" readonly>
+                <button type="button" class="btn small shop-copy-btn" data-copy-target="webhookUrl">{{ 'Copy'|t('handoff-by-roogul') }}</button>
+            </div>
+            <div class="instructions">
+                <p>{{ 'Paste this into the Stripe webhook endpoint. Subscribe to:'|t('handoff-by-roogul') }}</p>
+                <ul class="shop-event-list">
+                    {% for event in webhookEvents %}
+                        <li><code>{{ event }}</code></li>
+                    {% endfor %}
+                </ul>
+                <p>
+                    <button type="button" class="btn small shop-copy-btn" data-copy-text="{{ webhookEvents|join('\n')|e('html_attr') }}">{{ 'Copy event list'|t('handoff-by-roogul') }}</button>
+                </p>
+            </div>
+        </div>
+        <div class="buttons">
+            <button type="button" class="btn" id="shop-test-connection">{{ 'Test connection'|t('handoff-by-roogul') }}</button>
+        </div>
+        <div id="shop-test-result" class="shop-test-result" aria-live="polite"></div>
+        <p class="warning">{{ 'Enable Stripe Tax and add the registrations you sell into. Checkout turns automatic tax on for every session.'|t('handoff-by-roogul') }}</p>
+        <p class="warning">{{ 'Set a Terms of Service URL in Stripe’s public business details. The waiver checkbox depends on it.'|t('handoff-by-roogul') }}</p>
+    {% elseif selectedTab == 'checkout' %}
+        {{ forms.textField({
+            label: 'Currency'|t('handoff-by-roogul'),
+            id: 'currency',
+            name: 'settings[currency]',
+            value: settings.currency,
+            required: true,
+            errors: settings.getErrors('currency'),
+            instructions: 'One currency for the catalogue. Stripe Checkout still calculates tax.'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.selectField({
+            label: 'Tax behaviour'|t('handoff-by-roogul'),
+            id: 'taxBehavior',
+            name: 'settings[taxBehavior]',
+            value: settings.taxBehavior,
+            options: [
+                { label: 'Inclusive — the price shown is the price charged'|t('handoff-by-roogul'), value: 'inclusive' },
+                { label: 'Exclusive — VAT is added at checkout'|t('handoff-by-roogul'), value: 'exclusive' },
+            ],
+            instructions: 'Applied to Stripe Prices when a product syncs. Inclusive is the default for UK consumer sales.'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.lightswitchField({
+            label: 'Allow promotion codes'|t('handoff-by-roogul'),
+            id: 'allowPromotionCodes',
+            name: 'settings[allowPromotionCodes]',
+            on: settings.allowPromotionCodes,
+            instructions: 'Buyers enter Stripe promotion codes on the hosted Checkout page.'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.textField({
+            label: 'Success template'|t('handoff-by-roogul'),
+            id: 'successTemplate',
+            name: 'settings[successTemplate]',
+            value: settings.successTemplate,
+            required: true,
+            errors: settings.getErrors('successTemplate'),
+            instructions: 'Site template for /handoff/thanks. Falls back to the plugin template when this file is missing.'|t('handoff-by-roogul'),
+        }) }}
+    {% elseif selectedTab == 'downloads' %}
+        {% set volumeOptions = [{ label: 'Choose a volume…'|t('handoff-by-roogul'), value: '' }] %}
+        {% for volume in volumes %}
+            {% set volumeOptions = volumeOptions|merge([{ label: volume.name, value: volume.uid }]) %}
+        {% endfor %}
+        {{ forms.selectField({
+            label: 'Private volume'|t('handoff-by-roogul'),
+            id: 'privateVolumeUid',
+            name: 'settings[privateVolumeUid]',
+            value: settings.privateVolumeUid,
+            options: volumeOptions,
+            errors: settings.getErrors('privateVolumeUid'),
+            instructions: 'The filesystem must have public URLs turned off. Product files are refused from any other volume.'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.textField({
+            label: 'Default download limit'|t('handoff-by-roogul'),
+            id: 'defaultDownloadLimit',
+            name: 'settings[defaultDownloadLimit]',
+            value: settings.defaultDownloadLimit,
+            type: 'number',
+            min: 1,
+            errors: settings.getErrors('defaultDownloadLimit'),
+        }) }}
+        {{ forms.textField({
+            label: 'Default expiry (days)'|t('handoff-by-roogul'),
+            id: 'defaultDownloadExpiryDays',
+            name: 'settings[defaultDownloadExpiryDays]',
+            value: settings.defaultDownloadExpiryDays,
+            type: 'number',
+            min: 1,
+            errors: settings.getErrors('defaultDownloadExpiryDays'),
+            instructions: 'Both values are copied onto each grant at purchase.'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.selectField({
+            label: 'Partial refunds'|t('handoff-by-roogul'),
+            id: 'partialRefundBehavior',
+            name: 'settings[partialRefundBehavior]',
+            value: settings.partialRefundBehavior,
+            options: [
+                { label: 'Keep downloads'|t('handoff-by-roogul'), value: 'keep' },
+                { label: 'Revoke downloads'|t('handoff-by-roogul'), value: 'revoke' },
+            ],
+            instructions: 'A full refund always revokes downloads.'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.lightswitchField({
+            label: 'Reset expiry when links are resent'|t('handoff-by-roogul'),
+            id: 'resetExpiryOnResend',
+            name: 'settings[resetExpiryOnResend]',
+            on: settings.resetExpiryOnResend,
+        }) }}
+    {% elseif selectedTab == 'consent' %}
+        <p class="warning">{{ 'This is not legal advice. You are responsible for your own terms. Set the Terms of Service URL in Stripe before selling.'|t('handoff-by-roogul') }}</p>
+        {{ forms.textareaField({
+            label: 'Waiver text'|t('handoff-by-roogul'),
+            id: 'consentText',
+            name: 'settings[consentText]',
+            value: settings.consentText,
+            rows: 5,
+            required: true,
+            errors: settings.getErrors('consentText'),
+            instructions: 'Shown on Stripe Checkout as the terms acceptance message. Saving a change stores a new version. Current version: {version}.'|t('handoff-by-roogul', { version: settings.consentTextVersion }),
+        }) }}
+    {% elseif selectedTab == 'emails' %}
+        {{ forms.textField({
+            label: 'From name'|t('handoff-by-roogul'),
+            id: 'emailFromName',
+            name: 'settings[emailFromName]',
+            value: settings.emailFromName,
+            instructions: 'Leave blank to use the system email settings. Stripe sends the payment receipt; these emails only deliver downloads.'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.textField({
+            label: 'From email'|t('handoff-by-roogul'),
+            id: 'emailFromAddress',
+            name: 'settings[emailFromAddress]',
+            value: settings.emailFromAddress,
+            errors: settings.getErrors('emailFromAddress'),
+        }) }}
+        {{ forms.textareaField({
+            label: 'Admin alert recipients'|t('handoff-by-roogul'),
+            id: 'adminAlertRecipients',
+            name: 'settings[adminAlertRecipients]',
+            value: settings.adminAlertRecipients,
+            rows: 3,
+            errors: settings.getErrors('adminAlertRecipients'),
+            instructions: 'Comma-separated. Used for missing consent, disputes, and webhook failures. Falls back to the system from address.'|t('handoff-by-roogul'),
+        }) }}
+    {% elseif selectedTab == 'crm' %}
+        <p class="light">{{ 'After a paid Checkout Session is fulfilled, buyers can be synced to Brevo and/or GoHighLevel. Configure everything here — no custom code required. API keys stay in .env.'|t('handoff-by-roogul') }}</p>
+
+        <h2>{{ 'Marketing consent'|t('handoff-by-roogul') }}</h2>
+        <p class="warning">{{ 'Do not bundle marketing into the cancellation waiver. UK GDPR / PECR need a separate, unticked opt-in that buyers can refuse without losing the download.'|t('handoff-by-roogul') }}</p>
+        {{ forms.lightswitchField({
+            label: 'Collect marketing consent'|t('handoff-by-roogul'),
+            id: 'crmCollectMarketingConsent',
+            name: 'settings[crmCollectMarketingConsent]',
+            on: settings.crmCollectMarketingConsent,
+            instructions: 'Shows one optional checkbox on the buy form and offer step. Stripe Checkout only shows the cancellation waiver.'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.textField({
+            label: 'Consent label'|t('handoff-by-roogul'),
+            id: 'crmMarketingConsentLabel',
+            name: 'settings[crmMarketingConsentLabel]',
+            value: settings.crmMarketingConsentLabel,
+            errors: settings.getErrors('crmMarketingConsentLabel'),
+            instructions: 'Wording for the unticked opt-in checkbox. Max 120 characters.'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.lightswitchField({
+            label: 'Only sync buyers who opt in'|t('handoff-by-roogul'),
+            id: 'crmRequireMarketingConsent',
+            name: 'settings[crmRequireMarketingConsent]',
+            on: settings.crmRequireMarketingConsent,
+            instructions: 'Applies when marketing consent is collected. Turn off to sync every paid buyer when a CRM is enabled (use only if you have another lawful basis).'|t('handoff-by-roogul'),
+        }) }}
+
+        <hr>
+
+        <h2>{{ 'Brevo'|t('handoff-by-roogul') }}</h2>
+        {{ forms.lightswitchField({
+            label: 'Enable Brevo'|t('handoff-by-roogul'),
+            id: 'crmBrevoEnabled',
+            name: 'settings[crmBrevoEnabled]',
+            on: settings.crmBrevoEnabled,
+        }) }}
+        {{ forms.autosuggestField({
+            label: 'Brevo API key'|t('handoff-by-roogul'),
+            id: 'crmBrevoApiKey',
+            name: 'settings[crmBrevoApiKey]',
+            value: settings.crmBrevoApiKey,
+            suggestEnvVars: true,
+            errors: settings.getErrors('crmBrevoApiKey'),
+            instructions: 'Environment variable only, for example $BREVO_API_KEY.'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.textField({
+            label: 'Brevo list IDs'|t('handoff-by-roogul'),
+            id: 'crmBrevoListIds',
+            name: 'settings[crmBrevoListIds]',
+            value: settings.crmBrevoListIds,
+            errors: settings.getErrors('crmBrevoListIds'),
+            instructions: 'Optional. Comma-separated numeric list IDs from Brevo. Contacts are upserted and added to these lists.'|t('handoff-by-roogul'),
+        }) }}
+
+        <hr>
+
+        <h2>{{ 'GoHighLevel'|t('handoff-by-roogul') }}</h2>
+        {{ forms.lightswitchField({
+            label: 'Enable GoHighLevel'|t('handoff-by-roogul'),
+            id: 'crmGhlEnabled',
+            name: 'settings[crmGhlEnabled]',
+            on: settings.crmGhlEnabled,
+        }) }}
+        {{ forms.autosuggestField({
+            label: 'GHL access token'|t('handoff-by-roogul'),
+            id: 'crmGhlAccessToken',
+            name: 'settings[crmGhlAccessToken]',
+            value: settings.crmGhlAccessToken,
+            suggestEnvVars: true,
+            errors: settings.getErrors('crmGhlAccessToken'),
+            instructions: 'Environment variable only, for example $GHL_ACCESS_TOKEN (Private Integration Token).'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.textField({
+            label: 'Location ID'|t('handoff-by-roogul'),
+            id: 'crmGhlLocationId',
+            name: 'settings[crmGhlLocationId]',
+            value: settings.crmGhlLocationId,
+            errors: settings.getErrors('crmGhlLocationId'),
+            instructions: 'Required when GHL is enabled. From the sub-account / location settings.'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.textField({
+            label: 'Tags'|t('handoff-by-roogul'),
+            id: 'crmGhlTags',
+            name: 'settings[crmGhlTags]',
+            value: settings.crmGhlTags,
+            instructions: 'Optional. Comma-separated tags applied on create/update, e.g. shop-buyer, digital-download.'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.lightswitchField({
+            label: 'Create an opportunity'|t('handoff-by-roogul'),
+            id: 'crmGhlCreateOpportunity',
+            name: 'settings[crmGhlCreateOpportunity]',
+            on: settings.crmGhlCreateOpportunity,
+            instructions: 'Opens a pipeline opportunity for each paid order, valued at the order total.'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.textField({
+            label: 'Pipeline ID'|t('handoff-by-roogul'),
+            id: 'crmGhlPipelineId',
+            name: 'settings[crmGhlPipelineId]',
+            value: settings.crmGhlPipelineId,
+            errors: settings.getErrors('crmGhlPipelineId'),
+            instructions: 'Required when opportunities are enabled.'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.textField({
+            label: 'Pipeline stage ID'|t('handoff-by-roogul'),
+            id: 'crmGhlPipelineStageId',
+            name: 'settings[crmGhlPipelineStageId]',
+            value: settings.crmGhlPipelineStageId,
+            instructions: 'Optional. Defaults to the pipeline’s first stage when omitted.'|t('handoff-by-roogul'),
+        }) }}
+    {% elseif selectedTab == 'health' and health %}
+        <div class="shop-health">
+            <section class="pane">
+                <h2>{{ 'Webhooks'|t('handoff-by-roogul') }}</h2>
+                {% if health.lastWebhook %}
+                    <p>{{ 'Last event: {type} at {when}'|t('handoff-by-roogul', { type: health.lastWebhook.type, when: health.lastWebhook.dateCreated|datetime }) }}</p>
+                {% else %}
+                    <p class="light">{{ 'No webhooks received yet.'|t('handoff-by-roogul') }}</p>
+                {% endif %}
+                {% if health.webhookErrors %}
+                    <table class="data fullwidth">
+                        <thead><tr><th>{{ 'Event'|t('handoff-by-roogul') }}</th><th>{{ 'Error'|t('handoff-by-roogul') }}</th></tr></thead>
+                        <tbody>
+                        {% for row in health.webhookErrors %}
+                            <tr><td><code>{{ row.stripeEventId }}</code><br>{{ row.type }}</td><td>{{ row.error }}</td></tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                {% endif %}
+            </section>
+            <section class="pane">
+                <h2>{{ 'Stripe Tax'|t('handoff-by-roogul') }}</h2>
+                {% if health.stripe.error %}
+                    <p class="error">{{ health.stripe.error }}</p>
+                {% else %}
+                    <p>{{ 'Account {name}. Tax status: {status}. Active registrations: {count}.'|t('handoff-by-roogul', {
+                        name: health.stripe.accountName ?? health.stripe.accountId,
+                        status: health.stripe.taxStatus ?? 'unknown',
+                        count: health.stripe.taxRegistrations,
+                    }) }}</p>
+                    {% if health.stripe.taxStatus != 'active' or health.stripe.taxRegistrations < 1 %}
+                        <p class="warning">{{ 'Stripe Tax does not look ready. Add a head office and at least one registration in the Stripe Dashboard.'|t('handoff-by-roogul') }}</p>
+                    {% endif %}
+                    {% if not health.stripe.termsOfServiceUrl %}
+                        <p class="warning">{{ 'No Terms of Service URL was found on the Stripe account. Checkout consent will fail until it is set.'|t('handoff-by-roogul') }}</p>
+                    {% endif %}
+                {% endif %}
+            </section>
+            <section class="pane">
+                <h2>{{ 'Product sync'|t('handoff-by-roogul') }}</h2>
+                {% if health.syncErrors %}
+                    <ul>
+                        {% for row in health.syncErrors %}
+                            <li><a href="{{ cpUrl('entries') }}">{{ row.title }}</a> — {{ row.error }}</li>
+                        {% endfor %}
+                    </ul>
+                {% else %}
+                    <p class="light">{{ 'No products are reporting a sync error.'|t('handoff-by-roogul') }}</p>
+                {% endif %}
+            </section>
+        </div>
+    {% endif %}
+{% endblock %}
+
+{% js %}
+(function() {
+    document.querySelectorAll('.shop-copy-btn').forEach(function(button) {
+        button.addEventListener('click', function() {
+            var text = button.getAttribute('data-copy-text');
+            if (!text) {
+                var targetId = button.getAttribute('data-copy-target');
+                var el = targetId ? document.getElementById(targetId) : null;
+                if (!el) return;
+                text = el.value || el.textContent || '';
+            }
+            var label = button.textContent;
+            var done = function() {
+                button.textContent = '{{ 'Copied'|t('handoff-by-roogul')|e('js') }}';
+                setTimeout(function() { button.textContent = label; }, 1500);
+            };
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text).then(done).catch(function() {});
+            } else {
+                var area = document.createElement('textarea');
+                area.value = text;
+                document.body.appendChild(area);
+                area.select();
+                try { document.execCommand('copy'); done(); } catch (e) {}
+                document.body.removeChild(area);
+            }
+        });
+    });
+})();
+{% if selectedTab == 'stripe' %}
+(function() {
+    var button = document.getElementById('shop-test-connection');
+    var result = document.getElementById('shop-test-result');
+    if (!button) return;
+    button.addEventListener('click', function() {
+        result.textContent = '{{ 'Checking…'|t('handoff-by-roogul')|e('js') }}';
+        var body = new URLSearchParams();
+        body.set(Craft.csrfTokenName, Craft.csrfTokenValue);
+        fetch('{{ actionUrl('handoff-by-roogul/settings/test-connection')|e('js') }}', {
+            method: 'POST',
+            headers: { 'Accept': 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: body.toString()
+        }).then(function(response) { return response.json(); }).then(function(data) {
+            if (data.ok) {
+                result.textContent = (data.mode || '') + ' · ' + (data.accountName || data.accountId || '') + ' · tax ' + (data.taxStatus || 'unknown');
+            } else {
+                result.textContent = data.error || 'Could not connect.';
+            }
+        }).catch(function() {
+            result.textContent = 'Could not connect.';
+        });
+    });
+})();
+{% endif %}
+{% endjs %}
+
+{% css %}
+.shop-mode { display: inline-block; margin-bottom: 12px; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.shop-mode-test { background: #e8f2ff; color: #1d4e89; }
+.shop-mode-live { background: #e7f6ec; color: #0f6b3c; }
+.shop-mode-unknown { background: #f3f0ea; color: #6b6560; }
+.shop-test-result { margin: 10px 0 16px; min-height: 1.2em; }
+.shop-health { display: grid; gap: 16px; }
+.shop-setup { display: grid; gap: 20px; }
+.shop-setup-banner { margin: 0; padding: 12px 14px; background: #fff7ed; border: 1px solid #fed7aa; }
+.shop-setup-banner--ok { background: #ecfdf5; border-color: #a7f3d0; }
+.shop-checklist { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.shop-checklist__item { display: grid; grid-template-columns: 28px 1fr; gap: 12px; padding: 12px 14px; border: 1px solid #e5e7eb; background: #fff; }
+.shop-checklist__status { width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; }
+.shop-checklist__item--done .shop-checklist__status { background: #dcfce7; color: #166534; }
+.shop-checklist__item--warn .shop-checklist__status { background: #ffedd5; color: #9a3412; }
+.shop-checklist__item--todo .shop-checklist__status { background: #f3f4f6; color: #4b5563; }
+.shop-checklist__title { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 4px; }
+.shop-checklist__badge { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #6b7280; }
+.shop-checklist__body p { margin: 0 0 6px; }
+.shop-copy-row { display: flex; gap: 8px; align-items: center; }
+.shop-copy-row .text, .shop-copy-value { flex: 1; }
+.shop-copy-value { display: block; padding: 8px 10px; background: #f8fafc; border: 1px solid #e5e7eb; word-break: break-all; }
+.shop-event-list { margin: 8px 0; padding-left: 1.2rem; }
+{% endcss %}

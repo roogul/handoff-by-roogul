@@ -1,0 +1,376 @@
+<?php
+
+declare(strict_types=1);
+
+namespace roogul\handoff\services;
+
+use Craft;
+use craft\base\Component;
+use craft\base\FsInterface;
+use craft\elements\Asset;
+use craft\helpers\Db;
+use craft\helpers\UrlHelper;
+use DateInterval;
+use DateTime;
+use DateTimeImmutable;
+use DateTimeZone;
+use roogul\handoff\domain\DownloadPolicy;
+use roogul\handoff\domain\Entitlement;
+use roogul\handoff\domain\Token;
+use roogul\handoff\elements\Order;
+use roogul\handoff\errors\DownloadDeniedException;
+use roogul\handoff\models\DigitalProduct;
+use roogul\handoff\Plugin;
+use roogul\handoff\records\DownloadRecord;
+use roogul\handoff\records\OrderLineRecord;
+use yii\db\Expression;
+use yii\db\Query;
+use yii\web\Response;
+
+class Downloads extends Component
+{
+    private DownloadPolicy $policy;
+
+    public function init(): void
+    {
+        parent::init();
+        $this->policy = new DownloadPolicy();
+    }
+
+    /** @param list<int> $fileIds */
+    public function createGrants(Order $order, DigitalProduct $product, array $fileIds): void
+    {
+        $line = OrderLineRecord::findOne(['orderId' => $order->id]);
+        if ($line === null) {
+            return;
+        }
+        $this->createGrantsForLine($line, $product, $fileIds);
+    }
+
+    /** @param list<int> $fileIds */
+    public function createGrantsForLine(OrderLineRecord $line, DigitalProduct $product, array $fileIds): void
+    {
+        $settings = Plugin::getInstance()->getSettings();
+        $limit = $product->downloadLimit ?? $settings->defaultDownloadLimit;
+        $days = $product->downloadExpiryDays ?? $settings->defaultDownloadExpiryDays;
+        $expires = (new DateTimeImmutable('now'))->add(new DateInterval('P' . max(1, $days) . 'D'));
+
+        foreach ($fileIds as $assetId) {
+            $grant = new DownloadRecord();
+            $grant->orderLineId = (int)$line->id;
+            $grant->assetId = $assetId;
+            $grant->tokenHash = Token::hash(Token::generate());
+            $grant->downloadCount = 0;
+            $grant->downloadLimit = max(1, $limit);
+            $grant->expiresAt = DateTime::createFromInterface($expires);
+            $grant->save(false);
+        }
+    }
+
+    public function revokeOrder(int $orderId): void
+    {
+        $lineIds = $this->lineIds($orderId);
+        if ($lineIds === []) {
+            return;
+        }
+        DownloadRecord::updateAll(
+            ['revokedAt' => Db::prepareDateForDb(new DateTime())],
+            ['and', ['orderLineId' => $lineIds], ['revokedAt' => null]],
+        );
+    }
+
+    public function resetCounts(int $orderId): void
+    {
+        $lineIds = $this->lineIds($orderId);
+        if ($lineIds === []) {
+            return;
+        }
+        DownloadRecord::updateAll(['downloadCount' => 0], ['orderLineId' => $lineIds]);
+    }
+
+    /**
+     * Rotates the order access token and every file token.
+     * Raw tokens are returned to the mailer and are not stored.
+     *
+     * @return array{accessToken: string, orderUrl: string, files: list<array{grantId: int, token: string, filename: string, url: string, expiresAt: string, limit: int}>}
+     */
+    public function issueLinks(Order $order, bool $resetExpiry): array
+    {
+        $accessToken = Token::generate();
+        $order->accessTokenHash = Token::hash($accessToken);
+        Craft::$app->getElements()->saveElement($order, false);
+
+        $files = [];
+        foreach ($this->grantsForOrder((int)$order->id) as $grant) {
+            $token = Token::generate();
+            $update = ['tokenHash' => Token::hash($token)];
+            if ($resetExpiry) {
+                $update['expiresAt'] = Db::prepareDateForDb($this->extendedExpiry($grant));
+            }
+            DownloadRecord::updateAll($update, ['id' => $grant['id']]);
+            $asset = $grant['assetId'] ? Asset::find()->id((int)$grant['assetId'])->status(null)->one() : null;
+            $files[] = [
+                'grantId' => (int)$grant['id'],
+                'token' => $token,
+                'filename' => $asset?->getFilename() ?: 'Download',
+                'url' => UrlHelper::siteUrl('handoff/download/' . $token),
+                'expiresAt' => (string)($update['expiresAt'] ?? $grant['expiresAt']),
+                'limit' => (int)$grant['downloadLimit'],
+            ];
+        }
+
+        return [
+            'accessToken' => $accessToken,
+            'orderUrl' => UrlHelper::siteUrl('handoff/orders/' . $accessToken),
+            'files' => $files,
+        ];
+    }
+
+    public function responseForToken(string $token): Response
+    {
+        $grant = $this->grantByHash(Token::hash($token));
+        if ($grant === null) {
+            throw new DownloadDeniedException('unknown', 404);
+        }
+
+        return $this->sendGrant($grant);
+    }
+
+    public function responseForOrderToken(string $token, int $grantId): Response
+    {
+        $order = Plugin::getInstance()->orders->findByAccessToken($token);
+        if ($order === null) {
+            throw new DownloadDeniedException('unknown', 404);
+        }
+        $grant = $this->grantForOrder((int)$order->id, $grantId);
+        if ($grant === null) {
+            throw new DownloadDeniedException('unknown', 404);
+        }
+
+        return $this->sendGrant($grant);
+    }
+
+    public function responseForSession(string $sessionId, int $grantId): Response
+    {
+        $order = Plugin::getInstance()->orders->findBySessionId($sessionId);
+        if ($order === null) {
+            throw new DownloadDeniedException('unknown', 404);
+        }
+        $grant = $this->grantForOrder((int)$order->id, $grantId);
+        if ($grant === null) {
+            throw new DownloadDeniedException('unknown', 404);
+        }
+
+        return $this->sendGrant($grant);
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function grantsForOrder(int $orderId): array
+    {
+        $lineIds = $this->lineIds($orderId);
+        if ($lineIds === []) {
+            return [];
+        }
+
+        return (new Query())
+            ->from('{{%shop_downloads}}')
+            ->where(['orderLineId' => $lineIds])
+            ->orderBy(['id' => SORT_ASC])
+            ->all();
+    }
+
+    /** @param array<string, mixed> $grant */
+    private function sendGrant(array $grant): Response
+    {
+        $order = $this->orderForGrant($grant);
+        $now = new DateTimeImmutable('now');
+        $decision = $this->policy->decide(new Entitlement(
+            revoked: $grant['revokedAt'] !== null,
+            expiresAt: $this->immutable($grant['expiresAt'] ?? null),
+            downloadCount: (int)$grant['downloadCount'],
+            downloadLimit: (int)$grant['downloadLimit'],
+            orderStatus: (string)($order->orderStatus ?? ''),
+        ), $now);
+
+        if (!$decision->allowed) {
+            throw new DownloadDeniedException((string)$decision->reason, 403);
+        }
+
+        $updated = Craft::$app->getDb()->createCommand()->update('{{%shop_downloads}}', [
+            'downloadCount' => new Expression('[[downloadCount]] + 1'),
+            'lastDownloadedAt' => Db::prepareDateForDb(new DateTime()),
+            'lastIp' => $this->ipHash(),
+        ], [
+            'and',
+            ['id' => $grant['id']],
+            ['revokedAt' => null],
+            ['<', 'downloadCount', new Expression('[[downloadLimit]]')],
+            ['or', ['expiresAt' => null], ['>', 'expiresAt', Db::prepareDateForDb(new DateTime())]],
+        ])->execute();
+
+        if ($updated !== 1) {
+            throw new DownloadDeniedException('limit', 403);
+        }
+
+        $asset = !empty($grant['assetId'])
+            ? Asset::find()->id((int)$grant['assetId'])->status(null)->one()
+            : null;
+        if (!$asset instanceof Asset) {
+            $this->refundAttempt((int)$grant['id']);
+            throw new DownloadDeniedException('missing', 404);
+        }
+
+        try {
+            return $this->streamAsset($asset);
+        } catch (DownloadDeniedException $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            Craft::error('Download stream failed: ' . $e->getMessage(), __METHOD__);
+            $this->refundAttempt((int)$grant['id']);
+            throw new DownloadDeniedException('missing', 404);
+        }
+    }
+
+    private function refundAttempt(int $grantId): void
+    {
+        Craft::$app->getDb()->createCommand()->update('{{%shop_downloads}}', [
+            'downloadCount' => new Expression('GREATEST([[downloadCount]] - 1, 0)'),
+        ], ['id' => $grantId])->execute();
+    }
+
+    private function streamAsset(Asset $asset): Response
+    {
+        $fs = $asset->getVolume()->getFs();
+        $path = $asset->getPath();
+        $presigned = $this->presignedUrl($fs, $path);
+        $response = Craft::$app->getResponse();
+
+        if ($presigned !== null) {
+            $response->redirect($presigned, 302);
+            $response->getHeaders()
+                ->set('Cache-Control', 'private, no-store')
+                ->set('Pragma', 'no-cache')
+                ->set('X-Robots-Tag', 'noindex, nofollow');
+            return $response;
+        }
+
+        $stream = $fs->getFileStream($path);
+        $options = [
+            'mimeType' => $asset->getMimeType() ?: 'application/octet-stream',
+            'inline' => false,
+        ];
+        if ((int)$asset->size > 0) {
+            $options['fileSize'] = (int)$asset->size;
+        }
+        $response->sendStreamAsFile($stream, $asset->getFilename(), $options);
+        $response->getHeaders()
+            ->set('Cache-Control', 'private, no-store')
+            ->set('Pragma', 'no-cache')
+            ->set('X-Robots-Tag', 'noindex, nofollow');
+
+        return $response;
+    }
+
+    private function presignedUrl(FsInterface $fs, string $path): ?string
+    {
+        $expires = new DateTimeImmutable('+60 seconds');
+        foreach (['getTemporaryUrl', 'temporaryUrl', 'createTemporaryUrl'] as $method) {
+            if (!method_exists($fs, $method)) {
+                continue;
+            }
+            try {
+                $url = $fs->$method($path, $expires);
+                if (is_string($url) && str_starts_with($url, 'https://')) {
+                    return $url;
+                }
+            } catch (\Throwable) {
+                continue;
+            }
+        }
+
+        return null;
+    }
+
+    /** @return list<int> */
+    private function lineIds(int $orderId): array
+    {
+        return array_map('intval', (new Query())
+            ->select(['id'])
+            ->from('{{%shop_order_lines}}')
+            ->where(['orderId' => $orderId])
+            ->column());
+    }
+
+    /** @return array<string, mixed>|null */
+    private function grantByHash(string $hash): ?array
+    {
+        $row = (new Query())->from('{{%shop_downloads}}')->where(['tokenHash' => $hash])->one();
+
+        return is_array($row) ? $row : null;
+    }
+
+    /** @return array<string, mixed>|null */
+    private function grantForOrder(int $orderId, int $grantId): ?array
+    {
+        $lineIds = $this->lineIds($orderId);
+        if ($lineIds === []) {
+            return null;
+        }
+        $row = (new Query())
+            ->from('{{%shop_downloads}}')
+            ->where(['id' => $grantId, 'orderLineId' => $lineIds])
+            ->one();
+
+        return is_array($row) ? $row : null;
+    }
+
+    /** @param array<string, mixed> $grant */
+    private function orderForGrant(array $grant): Order
+    {
+        $orderId = (new Query())
+            ->select(['orderId'])
+            ->from('{{%shop_order_lines}}')
+            ->where(['id' => $grant['orderLineId']])
+            ->scalar();
+        $order = Order::find()->id((int)$orderId)->status(null)->one();
+        if (!$order instanceof Order) {
+            throw new DownloadDeniedException('order', 403);
+        }
+
+        return $order;
+    }
+
+    /** @param array<string, mixed> $grant */
+    private function extendedExpiry(array $grant): DateTimeImmutable
+    {
+        $created = $this->immutable($grant['dateCreated'] ?? null) ?? new DateTimeImmutable('now');
+        $expires = $this->immutable($grant['expiresAt'] ?? null) ?? $created;
+        $seconds = max(86400, $expires->getTimestamp() - $created->getTimestamp());
+
+        return (new DateTimeImmutable('now'))->modify('+' . $seconds . ' seconds');
+    }
+
+    private function immutable(mixed $value): ?DateTimeImmutable
+    {
+        if ($value instanceof DateTimeImmutable) {
+            return $value;
+        }
+        if ($value instanceof \DateTimeInterface) {
+            return DateTimeImmutable::createFromInterface($value);
+        }
+        if (!is_string($value) || $value === '') {
+            return null;
+        }
+        $date = date_create_immutable($value, new DateTimeZone('UTC'));
+
+        return $date instanceof DateTimeImmutable ? $date : null;
+    }
+
+    private function ipHash(): string
+    {
+        $ip = (string)Craft::$app->getRequest()->getUserIP();
+        $key = (string)Craft::$app->getConfig()->getGeneral()->securityKey;
+
+        return hash_hmac('sha256', $ip, $key);
+    }
+}

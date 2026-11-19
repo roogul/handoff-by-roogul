@@ -1,0 +1,6 @@
+{% set src = logoUrl ?? null %}
+{% if src %}
+<img src="{{ src }}" width="32" height="32" alt="" style="display:block;border:0;outline:none;text-decoration:none;height:auto;">
+{% else %}
+<span style="display:inline-block;width:32px;height:32px;background-color:#ff4900;font-size:0;line-height:0;">&nbsp;</span>
+{% endif %}

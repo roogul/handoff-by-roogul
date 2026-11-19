@@ -1,0 +1,402 @@
+<?php
+
+declare(strict_types=1);
+
+namespace roogul\handoff\services;
+
+use Craft;
+use craft\base\Component;
+use craft\elements\Asset;
+use craft\elements\Entry;
+use craft\helpers\UrlHelper;
+use DateTime;
+use DateTimeImmutable;
+use roogul\handoff\domain\ConsentDecision;
+use roogul\handoff\domain\Reference;
+use roogul\handoff\domain\RefundPolicy;
+use roogul\handoff\domain\Token;
+use roogul\handoff\elements\Order;
+use roogul\handoff\models\DigitalProduct;
+use roogul\handoff\Plugin;
+use roogul\handoff\records\ConsentVersionRecord;
+use roogul\handoff\records\OrderLineRecord;
+use roogul\handoff\stripe\CheckoutSessionData;
+use Throwable;
+use yii\db\IntegrityException;
+
+class Orders extends Component
+{
+    public function findBySessionId(string $sessionId): ?Order
+    {
+        return Order::find()->stripeCheckoutSessionId($sessionId)->status(null)->one();
+    }
+
+    public function findByAccessToken(string $token): ?Order
+    {
+        return Order::find()->accessTokenHash(Token::hash($token))->status(null)->one();
+    }
+
+    public function resendForEmail(string $email, ?string $reference = null): void
+    {
+        $email = strtolower(trim($email));
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return;
+        }
+        if (!$this->withinResendLimit($email)) {
+            return;
+        }
+        $needle = $reference !== null ? ltrim(trim($reference), '#') : null;
+        foreach ($this->findByEmail($email) as $order) {
+            if ($needle !== null && $needle !== '' && strcasecmp((string)$order->reference, $needle) !== 0) {
+                continue;
+            }
+            Plugin::getInstance()->mailer->queueOrderEmail((int)$order->id, true);
+        }
+    }
+
+    /** @return list<Order> */
+    public function findByEmail(string $email): array
+    {
+        return Order::find()
+            ->email(strtolower(trim($email)))
+            ->status(null)
+            ->all();
+    }
+
+    public function fulfil(CheckoutSessionData $session): ?Order
+    {
+        if ($session->paymentStatus !== 'paid') {
+            Craft::info('Session ' . $session->id . ' is not paid (' . $session->paymentStatus . ').', __METHOD__);
+            return null;
+        }
+
+        $existing = $this->findBySessionId($session->id);
+        if ($existing) {
+            return $existing;
+        }
+
+        $db = Craft::$app->getDb();
+        $transaction = $db->beginTransaction();
+        $deliver = false;
+        $alert = null;
+        try {
+            $existing = $this->findBySessionId($session->id);
+            if ($existing) {
+                $transaction->commit();
+                return $existing;
+            }
+
+            $settings = Plugin::getInstance()->getSettings();
+            $consent = ConsentDecision::fromStripeConsent($session->consent);
+            $items = $this->resolveLineItems($session);
+            $hasProduct = $items !== [];
+            $hasFiles = false;
+            foreach ($items as $item) {
+                if ($item['fileIds'] !== []) {
+                    $hasFiles = true;
+                    break;
+                }
+            }
+
+            $reason = $consent->reason;
+            $fulfilDownloads = $consent->fulfil;
+            if ($fulfilDownloads && ($session->email === null || $session->email === '')) {
+                $fulfilDownloads = false;
+                $reason = 'email_missing';
+            }
+            if ($fulfilDownloads && !$hasProduct) {
+                $fulfilDownloads = false;
+                $reason = 'product_missing';
+            }
+            if ($fulfilDownloads && !$hasFiles) {
+                $fulfilDownloads = false;
+                $reason = 'files_missing';
+            }
+
+            $order = $this->newOrder($session, $consent, $reason, $settings->consentText, $session->consentTextVersion);
+            $order->marketingOptIn = $session->marketingOptIn;
+            $this->saveOrder($order);
+
+            foreach ($items as $item) {
+                $line = $this->writeLine(
+                    $order,
+                    $item['entry'],
+                    $item['product'],
+                    $item['amount'],
+                    $item['title'],
+                    $item['fileIds'],
+                );
+                if ($fulfilDownloads && $item['product'] instanceof DigitalProduct && $item['fileIds'] !== []) {
+                    Plugin::getInstance()->downloads->createGrantsForLine($line, $item['product'], $item['fileIds']);
+                    $deliver = true;
+                }
+            }
+
+            if (!$fulfilDownloads) {
+                $alert = $reason ?? 'review';
+            }
+
+            $transaction->commit();
+        } catch (Throwable $e) {
+            $transaction->rollBack();
+            $existing = $this->findBySessionId($session->id);
+            if ($existing) {
+                return $existing;
+            }
+            throw $e;
+        }
+
+        if ($deliver) {
+            Plugin::getInstance()->mailer->queueOrderEmail((int)$order->id, false);
+        }
+        if ($alert !== null) {
+            Plugin::getInstance()->mailer->queueAdminAlert(
+                'Order ' . $order->reference . ' needs review',
+                'Fulfilment was held back (' . $alert . '). Payment was captured in Stripe. No download links were issued.',
+                (int)$order->id,
+            );
+        }
+
+        Plugin::getInstance()->crm->queueAfterFulfil($order);
+
+        return $order;
+    }
+
+    public function applyRefund(?string $paymentIntentId, int $amount, int $amountRefunded): void
+    {
+        $order = $this->findByPaymentIntent($paymentIntentId);
+        if ($order === null) {
+            Craft::warning('Refund for an unknown payment intent.', __METHOD__);
+            return;
+        }
+
+        $decision = (new RefundPolicy())->decide(
+            $amount,
+            $amountRefunded,
+            Plugin::getInstance()->getSettings()->partialRefundBehavior,
+        );
+        $order->orderStatus = $decision->status;
+        Craft::$app->getElements()->saveElement($order, false);
+        if ($decision->revokeGrants) {
+            Plugin::getInstance()->downloads->revokeOrder((int)$order->id);
+        }
+    }
+
+    public function applyDispute(?string $paymentIntentId): void
+    {
+        $order = $this->findByPaymentIntent($paymentIntentId);
+        if ($order === null) {
+            Craft::warning('Dispute for an unknown payment intent.', __METHOD__);
+            return;
+        }
+
+        $order->needsReview = true;
+        $order->reviewReason = 'dispute';
+        $order->disputedAt = new DateTime();
+        Craft::$app->getElements()->saveElement($order, false);
+        Plugin::getInstance()->downloads->revokeOrder((int)$order->id);
+        Plugin::getInstance()->mailer->queueAdminAlert(
+            'Dispute opened for ' . $order->reference,
+            'A dispute was opened in Stripe. Downloads for this order have been revoked.',
+            (int)$order->id,
+        );
+    }
+
+    private function withinResendLimit(string $email): bool
+    {
+        $cache = Craft::$app->getCache();
+        $ip = (string)Craft::$app->getRequest()->getUserIP();
+        $keys = [
+            'handoff-by-roogul:resend:ip:' . hash('sha256', $ip),
+            'handoff-by-roogul:resend:email:' . hash('sha256', $email),
+        ];
+        foreach ($keys as $key) {
+            if ((int)$cache->get($key) >= 3) {
+                return false;
+            }
+        }
+        foreach ($keys as $key) {
+            $cache->set($key, (int)$cache->get($key) + 1, 3600);
+        }
+
+        return true;
+    }
+
+    private function findByPaymentIntent(?string $paymentIntentId): ?Order
+    {
+        if ($paymentIntentId === null || $paymentIntentId === '') {
+            return null;
+        }
+
+        return Order::find()->stripePaymentIntentId($paymentIntentId)->status(null)->one();
+    }
+
+    /**
+     * @return list<array{entry: ?Entry, product: ?DigitalProduct, fileIds: list<int>, amount: ?int, title: string}>
+     */
+    private function resolveLineItems(CheckoutSessionData $session): array
+    {
+        $ids = $session->entryIds !== []
+            ? $session->entryIds
+            : ($session->entryId ? [(int)$session->entryId] : []);
+        $products = Plugin::getInstance()->products;
+
+        if ($session->lines === []) {
+            if ($ids === []) {
+                return [];
+            }
+            $entry = $this->entryById((int)$ids[0], $session->siteId);
+            $product = $entry ? $products->value($entry) : null;
+
+            return [[
+                'entry' => $entry,
+                'product' => $product,
+                'fileIds' => $product instanceof DigitalProduct ? $product->fileIds : [],
+                'amount' => $session->lineAmount ?? $product?->price,
+                'title' => $entry?->title ?: ($session->lineDescription ?: 'Digital product'),
+            ]];
+        }
+
+        $items = [];
+        foreach ($session->lines as $index => $line) {
+            $entryId = $ids[$index] ?? null;
+            $entry = $entryId ? $this->entryById((int)$entryId, $session->siteId) : null;
+            if ($line->priceId) {
+                $matched = $this->entryForPrice($line->priceId, $ids, $session->siteId);
+                if ($matched !== null) {
+                    $entry = $matched;
+                }
+            }
+            $product = $entry ? $products->value($entry) : null;
+            $items[] = [
+                'entry' => $entry,
+                'product' => $product,
+                'fileIds' => $product instanceof DigitalProduct ? $product->fileIds : [],
+                'amount' => $line->amount ?? $product?->price,
+                'title' => $entry?->title ?: ($line->description ?: 'Digital product'),
+            ];
+        }
+
+        return $items;
+    }
+
+    private function entryById(int $entryId, ?int $siteId): ?Entry
+    {
+        $query = Entry::find()->id($entryId)->status(null)->drafts(false)->revisions(false);
+        if ($siteId) {
+            $query->siteId($siteId);
+        }
+        $entry = $query->one();
+        if ($entry) {
+            return $entry;
+        }
+
+        return Entry::find()->id($entryId)->site('*')->status(null)->drafts(false)->revisions(false)->one();
+    }
+
+    /**
+     * @param list<int> $entryIds
+     */
+    private function entryForPrice(string $priceId, array $entryIds, ?int $siteId): ?Entry
+    {
+        $products = Plugin::getInstance()->products;
+        foreach ($entryIds as $entryId) {
+            $entry = $this->entryById((int)$entryId, $siteId);
+            if ($entry === null) {
+                continue;
+            }
+            $product = $products->value($entry);
+            if (!$product instanceof DigitalProduct) {
+                continue;
+            }
+            if (
+                $product->stripePriceId === $priceId
+                || $product->stripeOfferPriceId === $priceId
+                || $product->stripeSalePriceId === $priceId
+            ) {
+                return $entry;
+            }
+        }
+
+        return null;
+    }
+
+    private function newOrder(CheckoutSessionData $session, ConsentDecision $consent, ?string $reason, string $currentText, ?string $version): Order
+    {
+        $settingsVersion = $version !== null ? (int)$version : null;
+        $stored = $settingsVersion ? ConsentVersionRecord::findOne(['version' => $settingsVersion]) : null;
+        $accepted = $consent->fulfil;
+        $order = new Order();
+        $order->siteId = Craft::$app->getSites()->getPrimarySite()->id;
+        $order->reference = Reference::generate();
+        $order->title = $order->reference;
+        $order->email = strtolower((string)$session->email);
+        $order->stripeCheckoutSessionId = $session->id;
+        $order->stripePaymentIntentId = $session->paymentIntentId;
+        $order->stripeCustomerId = $session->customerId;
+        $order->amountSubtotal = $session->amountSubtotal;
+        $order->amountTax = $session->amountTax;
+        $order->amountTotal = $session->amountTotal;
+        $order->currency = $session->currency !== '' ? $session->currency : Plugin::getInstance()->getSettings()->currency;
+        $order->orderStatus = 'paid';
+        $order->purchaseSiteId = $session->siteId ?: (int)$order->siteId;
+        $order->needsReview = !$accepted || $reason !== null;
+        $order->reviewReason = $order->needsReview ? ($reason ?? 'review') : null;
+        $snapshot = $stored !== null ? (string)$stored->text : $currentText;
+        $order->consentText = $accepted ? $snapshot : null;
+        $order->consentAcceptedAt = $accepted ? $this->consentTime($session) : null;
+        $order->accessTokenHash = Token::hash(Token::generate());
+
+        return $order;
+    }
+
+    private function consentTime(CheckoutSessionData $session): DateTime
+    {
+        if ($session->created) {
+            return (new DateTime('@' . $session->created));
+        }
+
+        return new DateTime();
+    }
+
+    private function saveOrder(Order $order): void
+    {
+        for ($attempt = 0; $attempt < 5; $attempt++) {
+            try {
+                if (!Craft::$app->getElements()->saveElement($order, false)) {
+                    throw new \RuntimeException('Could not save order ' . $order->reference);
+                }
+                return;
+            } catch (IntegrityException $e) {
+                $winner = $this->findBySessionId((string)$order->stripeCheckoutSessionId);
+                if ($winner) {
+                    throw $e;
+                }
+                $order->reference = Reference::generate();
+                $order->title = $order->reference;
+            }
+        }
+
+        throw new \RuntimeException('Could not allocate an order reference.');
+    }
+
+    /** @param list<int> $fileIds */
+    private function writeLine(
+        Order $order,
+        ?Entry $entry,
+        ?DigitalProduct $product,
+        ?int $amount,
+        string $title,
+        array $fileIds,
+    ): OrderLineRecord {
+        $line = new OrderLineRecord();
+        $line->orderId = (int)$order->id;
+        $line->productEntryId = $entry?->id ? (int)$entry->id : null;
+        $line->titleSnapshot = $title !== '' ? $title : 'Digital product';
+        $line->priceSnapshot = $amount ?? $product?->price ?? 0;
+        $line->fileAssetIds = json_encode(array_values($fileIds)) ?: '[]';
+        $line->save(false);
+
+        return $line;
+    }
+}

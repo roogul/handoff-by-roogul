@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="{{ craft.app.language }}">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>{{ 'Thank you'|t('handoff-by-roogul') }} — {{ siteName }}</title>
+    {% include 'handoff-by-roogul/_frontend/styles' %}
+</head>
+<body class="ho-body">
+<div class="ho-shell">
+    {% include 'handoff-by-roogul/_frontend/header' with { pageTitle: 'Thank you'|t('handoff-by-roogul') } %}
+
+    <div class="ho-content">
+        {% if state == 'missing' %}
+            <div class="ho-section ho-section--tight">
+                <p class="ho-heading">{{ 'We couldn’t find that checkout.'|t('handoff-by-roogul') }}</p>
+                <p class="ho-lede">{{ 'Open the link from your email, or send yourself a fresh one.'|t('handoff-by-roogul') }}</p>
+                <a class="ho-link ho-link--accent" href="{{ resendUrl ?? siteUrl('handoff/resend') }}">{{ 'Resend my order email'|t('handoff-by-roogul') }}</a>
+            </div>
+        {% elseif state == 'pending' %}
+            <div class="ho-section ho-section--tight">
+                <p class="ho-heading" id="shop-heading">{{ 'Processing your order…'|t('handoff-by-roogul') }}</p>
+                <p class="ho-lede" id="shop-status"><span class="ho-spinner" aria-hidden="true"></span>{{ 'This page checks for your downloads every couple of seconds.'|t('handoff-by-roogul') }}</p>
+            </div>
+        {% elseif state == 'review' %}
+            <div class="ho-section ho-section--tight">
+                {% if order %}
+                    <p class="ho-meta">{{ 'Order {reference} · {date}'|t('handoff-by-roogul', {
+                        reference: order.reference,
+                        date: order.dateCreated|date('d/m/Y')
+                    }) }}</p>
+                {% endif %}
+                <p class="ho-lede">{{ 'Payment received. We’re confirming your order and will email you shortly.'|t('handoff-by-roogul') }}</p>
+            </div>
+        {% else %}
+            <div class="ho-section ho-section--tight">
+                <p class="ho-meta">{{ 'Order {reference} · {date}'|t('handoff-by-roogul', {
+                    reference: order.reference,
+                    date: order.dateCreated|date('d/m/Y')
+                }) }}</p>
+                <p class="ho-lede">{{ 'Your order is confirmed. Download your files below. We’ve also emailed a link to this page to {email}.'|t('handoff-by-roogul', { email: order.email }) }}</p>
+            </div>
+
+            <section class="ho-section">
+                {% include 'handoff-by-roogul/_frontend/section' with { label: 'Downloads'|t('handoff-by-roogul') } %}
+                {% include 'handoff-by-roogul/_frontend/files' with { lines: lines } %}
+            </section>
+
+            {% if summary is defined and summary %}
+                <section class="ho-section">
+                    {% include 'handoff-by-roogul/_frontend/section' with {
+                        label: 'Order summary'|t('handoff-by-roogul'),
+                        showColumns: true
+                    } %}
+                    {% include 'handoff-by-roogul/_frontend/order-summary' with { summary: summary, items: summary.items } %}
+                </section>
+            {% endif %}
+
+            <section class="ho-section ho-section--tight">
+                {% include 'handoff-by-roogul/_frontend/section' with { label: 'Help'|t('handoff-by-roogul') } %}
+                <p class="ho-lede">{{ 'Need this page later? We can resend your order email any time.'|t('handoff-by-roogul') }}</p>
+                <a class="ho-link ho-link--accent" href="{{ resendUrl ?? siteUrl('handoff/resend') }}">{{ 'Resend my order email'|t('handoff-by-roogul') }}</a>
+                {% if supportEmail is defined and supportEmail %}
+                    <p class="ho-note">{{ 'Questions about your order? Contact {email}.'|t('handoff-by-roogul', { email: supportEmail }) }}</p>
+                {% endif %}
+            </section>
+        {% endif %}
+    </div>
+
+    {% include 'handoff-by-roogul/_frontend/footer' %}
+</div>
+{% if state == 'pending' and sessionId %}
+<script>
+(function () {
+    var key = 'handoff-thanks-' + {{ sessionId|json_encode|raw }};
+    var started = Number(sessionStorage.getItem(key) || Date.now());
+    sessionStorage.setItem(key, String(started));
+    var heading = document.getElementById('shop-heading');
+    var status = document.getElementById('shop-status');
+    function giveUp() {
+        heading.textContent = {{ 'We’ll email your download links shortly.'|t('handoff-by-roogul')|json_encode|raw }};
+        status.textContent = {{ 'You can close this page. The message includes a link back to your order.'|t('handoff-by-roogul')|json_encode|raw }};
+    }
+    function poll() {
+        if (Date.now() - started > 30000) {
+            giveUp();
+            return;
+        }
+        fetch({{ statusUrl|json_encode|raw }}, { headers: { 'Accept': 'application/json' }, cache: 'no-store' })
+            .then(function (response) { return response.json(); })
+            .then(function (data) {
+                if (data.state === 'ready' || data.state === 'review') {
+                    window.location.reload();
+                    return;
+                }
+                window.setTimeout(poll, 2000);
+            })
+            .catch(function () { window.setTimeout(poll, 2000); });
+    }
+    if (Date.now() - started > 30000) {
+        giveUp();
+    } else {
+        window.setTimeout(poll, 2000);
+    }
+})();
+</script>
+{% endif %}
+</body>
+</html>

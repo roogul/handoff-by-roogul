@@ -1,0 +1,37 @@
+{% set items = items ?? summary.items ?? [] %}
+{% set showQty = showQty ?? true %}
+<div class="ho-table">
+    {% for item in items %}
+        <div class="ho-table__row">
+            <div class="ho-table__desc">
+                <p class="ho-table__title">{{ item.title }}</p>
+                {% if item.description %}
+                    <p class="ho-meta">{{ item.description }}</p>
+                {% endif %}
+            </div>
+            {% if showQty %}
+                <div class="ho-table__qty">{{ item.qty ?? 1 }}</div>
+            {% endif %}
+            <div class="ho-table__amount">{{ item.price }}</div>
+        </div>
+    {% endfor %}
+</div>
+{% if summary is defined and summary %}
+    <div class="ho-totals">
+        {% if summary.subtotal is defined and summary.showSubtotal %}
+            <div class="ho-total-row">
+                <p class="ho-total-row__label">{{ 'Subtotal'|t('handoff-by-roogul') }}</p>
+                <p class="ho-total-row__value">{{ summary.subtotal }}</p>
+            </div>
+        {% endif %}
+        {% if summary.tax is defined and summary.showTax %}
+            <div class="ho-total-row">
+                <p class="ho-total-row__label">{{ 'VAT'|t('handoff-by-roogul') }}</p>
+                <p class="ho-total-row__value">{{ summary.tax }}</p>
+            </div>
+        {% endif %}
+        <div class="ho-total-row ho-total-row--sum">
+            <p class="ho-total-row__value" aria-label="{{ 'Total'|t('handoff-by-roogul') }}">{{ summary.total }}</p>
+        </div>
+    </div>
+{% endif %}
