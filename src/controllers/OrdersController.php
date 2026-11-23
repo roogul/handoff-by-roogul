@@ -7,6 +7,8 @@ namespace roogul\handoff\controllers;
 use Craft;
 use craft\web\Controller;
 use roogul\handoff\domain\Money;
+use roogul\handoff\domain\RateLimit;
+use roogul\handoff\domain\ThanksGate;
 use roogul\handoff\elements\Order;
 use roogul\handoff\Plugin;
 use roogul\handoff\web\OrderPresenter;
@@ -68,13 +70,20 @@ class OrdersController extends Controller
             $state = $order->needsReview ? 'review' : 'ready';
         }
 
+        // Short-lived HMAC gate — Stripe session_id is never a download credential.
+        $gate = $order instanceof Order && ($state === 'ready' || $state === 'review')
+            ? ThanksGate::issue((int)$order->id)
+            : '';
+
         $settings = Plugin::getInstance()->getSettings();
         $presenter = new OrderPresenter();
         return Plugin::getInstance()->renderStorefront($settings->successTemplate, 'handoff-by-roogul/thanks', [
             'sessionId' => $sessionId,
             'state' => $state,
             'order' => $order,
-            'lines' => $order instanceof Order ? $presenter->lines($order, 'session', $sessionId) : [],
+            'lines' => $order instanceof Order && $gate !== ''
+                ? $presenter->lines($order, 'thanks', $gate)
+                : [],
             'summary' => $order instanceof Order ? $presenter->summary($order) : null,
             'statusUrl' => \craft\helpers\UrlHelper::actionUrl('handoff-by-roogul/orders/status', ['session_id' => $sessionId]),
             'resendUrl' => \craft\helpers\UrlHelper::siteUrl('handoff/resend'),
@@ -85,6 +94,10 @@ class OrdersController extends Controller
     public function actionStatus(): Response
     {
         $this->response->getHeaders()->set('Cache-Control', 'private, no-store');
+        if (!RateLimit::allowClient('status', 40, 60)) {
+            $this->response->setStatusCode(429);
+            return $this->asJson(['state' => 'pending']);
+        }
         $sessionId = (string)$this->request->getQueryParam('session_id', '');
         if ($sessionId === '') {
             return $this->asJson(['state' => 'missing']);

@@ -30,6 +30,7 @@ class Install extends Migration
                 'consentText' => $this->text(),
                 'marketingOptIn' => $this->boolean()->notNull()->defaultValue(false),
                 'accessTokenHash' => $this->char(64)->notNull(),
+                'accessTokenCipher' => $this->text(),
                 'purchaseSiteId' => $this->integer()->notNull(),
                 'needsReview' => $this->boolean()->notNull()->defaultValue(false),
                 'reviewReason' => $this->string(),
@@ -46,8 +47,17 @@ class Install extends Migration
             $this->createIndex(null, '{{%shop_orders}}', ['email']);
             $this->createIndex(null, '{{%shop_orders}}', ['stripePaymentIntentId']);
             $this->createIndex(null, '{{%shop_orders}}', ['orderStatus']);
-        } elseif (!$this->db->columnExists('{{%shop_orders}}', 'marketingOptIn')) {
-            $this->addColumn('{{%shop_orders}}', 'marketingOptIn', $this->boolean()->notNull()->defaultValue(false)->after('consentText'));
+        } else {
+            if (!$this->db->columnExists('{{%shop_orders}}', 'marketingOptIn')) {
+                $this->addColumn('{{%shop_orders}}', 'marketingOptIn', $this->boolean()->notNull()->defaultValue(false)->after('consentText'));
+            }
+            if (!$this->db->columnExists('{{%shop_orders}}', 'accessTokenCipher')) {
+                $this->addColumn('{{%shop_orders}}', 'accessTokenCipher', $this->text()->null()->after('accessTokenHash'));
+            }
+        }
+
+        if ($this->db->tableExists('{{%shop_downloads}}') && !$this->db->columnExists('{{%shop_downloads}}', 'tokenCipher')) {
+            $this->addColumn('{{%shop_downloads}}', 'tokenCipher', $this->text()->null()->after('tokenHash'));
         }
 
         if (!$this->db->tableExists('{{%shop_order_lines}}')) {
@@ -72,6 +82,7 @@ class Install extends Migration
                 'orderLineId' => $this->integer()->notNull(),
                 'assetId' => $this->integer(),
                 'tokenHash' => $this->char(64)->notNull(),
+                'tokenCipher' => $this->text(),
                 'downloadCount' => $this->integer()->notNull()->defaultValue(0),
                 'downloadLimit' => $this->integer()->notNull(),
                 'expiresAt' => $this->dateTime()->notNull(),

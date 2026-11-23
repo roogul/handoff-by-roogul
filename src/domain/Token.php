@@ -18,4 +18,9 @@ final class Token
     {
         return hash('sha256', $token);
     }
+
+    public static function matches(string $knownHash, string $token): bool
+    {
+        return hash_equals($knownHash, self::hash($token));
+    }
 }

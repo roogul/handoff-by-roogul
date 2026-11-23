@@ -32,6 +32,7 @@ class Order extends Element
     public ?string $consentText = null;
     public bool $marketingOptIn = false;
     public ?string $accessTokenHash = null;
+    public ?string $accessTokenCipher = null;
     public ?int $purchaseSiteId = null;
     public bool $needsReview = false;
     public ?string $reviewReason = null;
@@ -261,6 +262,7 @@ class Order extends Element
             $record->consentText = $this->consentText;
             $record->marketingOptIn = $this->marketingOptIn;
             $record->accessTokenHash = (string)$this->accessTokenHash;
+            $record->accessTokenCipher = $this->accessTokenCipher;
             $record->purchaseSiteId = (int)$this->purchaseSiteId;
             $record->needsReview = $this->needsReview;
             $record->reviewReason = $this->reviewReason;

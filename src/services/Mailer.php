@@ -19,7 +19,25 @@ use roogul\handoff\web\OrderPresenter;
 
 class Mailer extends Component
 {
-    public function queueOrderEmail(int $orderId, bool $resend): void
+    /**
+     * Queues delivery without putting raw bearer tokens in the queue payload.
+     * Public resend should pass $rotate = false so active links stay valid.
+     */
+    public function queueOrderEmail(int $orderId, bool $resend, bool $rotate = true): void
+    {
+        $order = Order::find()->id($orderId)->status(null)->one();
+        if (!$order instanceof Order || $order->email === null || $order->email === '') {
+            return;
+        }
+
+        Craft::$app->getQueue()->push(new SendOrderEmailJob([
+            'orderId' => $orderId,
+            'resend' => $resend,
+            'rotate' => $rotate,
+        ]));
+    }
+
+    public function deliverOrderEmail(int $orderId, bool $resend, bool $rotate): void
     {
         $order = Order::find()->id($orderId)->status(null)->one();
         if (!$order instanceof Order || $order->email === null || $order->email === '') {
@@ -27,15 +45,12 @@ class Mailer extends Component
         }
 
         $settings = Plugin::getInstance()->getSettings();
-        $links = Plugin::getInstance()->downloads->issueLinks($order, $resend && $settings->resetExpiryOnResend);
-        Craft::$app->getQueue()->push(new SendOrderEmailJob([
-            'orderId' => $orderId,
-            'to' => $order->email,
-            'resend' => $resend,
-            'accessToken' => $links['accessToken'],
-            'orderUrl' => $links['orderUrl'],
-            'files' => $links['files'],
-        ]));
+        $links = Plugin::getInstance()->downloads->issueLinks(
+            $order,
+            $resend && $settings->resetExpiryOnResend,
+            $rotate,
+        );
+        $this->sendOrderEmail($orderId, $order->email, $resend, $links['orderUrl'], $links['files']);
     }
 
     public function sendOrderEmail(int $orderId, string $to, bool $resend, string $orderUrl, array $files): void

@@ -6,6 +6,7 @@ namespace roogul\handoff\controllers;
 
 use Craft;
 use craft\web\Controller;
+use roogul\handoff\domain\RateLimit;
 use roogul\handoff\errors\NotPurchasableException;
 use roogul\handoff\Plugin;
 use yii\web\Response;
@@ -17,6 +18,13 @@ class CheckoutController extends Controller
     public function actionStart(): Response
     {
         $this->requirePostRequest();
+        if (!RateLimit::allowClient('checkout', 20, 3600)) {
+            Craft::$app->getSession()->setError(Craft::t(
+                'handoff-by-roogul',
+                'Too many checkout attempts. Please wait a bit and try again.',
+            ));
+            return $this->redirect($this->request->getReferrer() ?: '/');
+        }
         $entryId = (int)$this->request->getRequiredBodyParam('entryId');
         $marketingOptIn = $this->readMarketingOptIn();
         try {
@@ -32,6 +40,13 @@ class CheckoutController extends Controller
     public function actionCreate(): Response
     {
         $this->requirePostRequest();
+        if (!RateLimit::allowClient('checkout', 20, 3600)) {
+            Craft::$app->getSession()->setError(Craft::t(
+                'handoff-by-roogul',
+                'Too many checkout attempts. Please wait a bit and try again.',
+            ));
+            return $this->redirect($this->request->getReferrer() ?: '/');
+        }
         $entryId = (int)$this->request->getRequiredBodyParam('entryId');
         $upsells = $this->request->getBodyParam('upsellEntryIds', []);
         if (!is_array($upsells)) {

@@ -126,7 +126,7 @@ final class OrderPresenter
         if ($grantId < 1 || $secret === '') {
             return null;
         }
-        if ($auth === 'session') {
+        if ($auth === 'thanks' || $auth === 'session') {
             return UrlHelper::siteUrl('handoff/thanks/download/' . rawurlencode($secret) . '/' . $grantId);
         }
         if ($auth === 'access') {

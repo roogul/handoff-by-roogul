@@ -14,6 +14,7 @@ use roogul\handoff\domain\Reference;
 use roogul\handoff\domain\RefundPolicy;
 use roogul\handoff\domain\ResendResponse;
 use roogul\handoff\domain\SaleSchedule;
+use roogul\handoff\domain\ThanksGate;
 use roogul\handoff\domain\Token;
 use DateTimeImmutable;
 
@@ -37,6 +38,19 @@ final class DomainTest extends TestCase
         self::assertGreaterThanOrEqual(32, strlen(base64_decode(strtr($token, '-_', '+/'), true) ?: ''));
         self::assertSame(64, strlen(Token::hash($token)));
         self::assertNotSame($token, Token::hash($token));
+        self::assertTrue(Token::matches(Token::hash($token), $token));
+        self::assertFalse(Token::matches(Token::hash($token), $token . 'x'));
+    }
+
+    public function testThanksGateIsShortLivedAndBoundToOrder(): void
+    {
+        $key = 'unit-test-security-key';
+        $gate = ThanksGate::issue(42, 3600, $key);
+        self::assertMatchesRegularExpression('/^[A-Za-z0-9_-]+$/', $gate);
+        self::assertSame(42, ThanksGate::orderId($gate, $key));
+        self::assertNull(ThanksGate::orderId($gate, 'wrong-key'));
+        self::assertNull(ThanksGate::orderId('not-a-gate', $key));
+        self::assertNull(ThanksGate::orderId(ThanksGate::issue(42, -10, $key), $key));
     }
 
     public function testReferenceShape(): void

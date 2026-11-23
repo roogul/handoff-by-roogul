@@ -11,6 +11,7 @@ use craft\db\ActiveRecord;
  * @property int $orderLineId
  * @property int|null $assetId
  * @property string $tokenHash
+ * @property string|null $tokenCipher
  * @property int $downloadCount
  * @property int $downloadLimit
  * @property string $expiresAt

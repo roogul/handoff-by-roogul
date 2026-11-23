@@ -22,6 +22,7 @@ use craft\db\ActiveRecord;
  * @property string|null $consentText
  * @property bool $marketingOptIn
  * @property string $accessTokenHash
+ * @property string|null $accessTokenCipher
  * @property int $purchaseSiteId
  * @property bool $needsReview
  * @property string|null $reviewReason

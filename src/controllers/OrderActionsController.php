@@ -19,7 +19,8 @@ class OrderActionsController extends Controller
         $this->requirePostRequest();
         $this->requirePermission('handoff-by-roogul:manageOrders');
         $order = $this->order();
-        Plugin::getInstance()->mailer->queueOrderEmail((int)$order->id, true);
+        // CP resend intentionally rotates tokens (lost-link recovery).
+        Plugin::getInstance()->mailer->queueOrderEmail((int)$order->id, true, true);
         Craft::$app->getSession()->setNotice(Craft::t('handoff-by-roogul', 'Delivery email queued.'));
 
         return $this->redirectToPostedUrl();

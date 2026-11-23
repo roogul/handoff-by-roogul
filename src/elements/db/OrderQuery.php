@@ -84,6 +84,7 @@ class OrderQuery extends ElementQuery
             'shop_orders.consentText',
             'shop_orders.marketingOptIn',
             'shop_orders.accessTokenHash',
+            'shop_orders.accessTokenCipher',
             'shop_orders.purchaseSiteId',
             'shop_orders.needsReview',
             'shop_orders.reviewReason',

@@ -5,13 +5,14 @@ declare(strict_types=1);
 namespace roogul\handoff\controllers;
 
 use craft\web\Controller;
+use roogul\handoff\domain\RateLimit;
 use roogul\handoff\errors\DownloadDeniedException;
 use roogul\handoff\Plugin;
 use yii\web\Response;
 
 class DownloadsController extends Controller
 {
-    protected array|bool|int $allowAnonymous = ['token', 'order', 'session'];
+    protected array|bool|int $allowAnonymous = ['token', 'order', 'thanks'];
 
     public function actionToken(string $token): Response
     {
@@ -23,13 +24,16 @@ class DownloadsController extends Controller
         return $this->attempt(fn() => Plugin::getInstance()->downloads->responseForOrderToken($token, $grantId));
     }
 
-    public function actionSession(string $sessionId, int $grantId): Response
+    public function actionThanks(string $gate, int $grantId): Response
     {
-        return $this->attempt(fn() => Plugin::getInstance()->downloads->responseForSession($sessionId, $grantId));
+        return $this->attempt(fn() => Plugin::getInstance()->downloads->responseForThanksGate($gate, $grantId));
     }
 
     private function attempt(callable $callback): Response
     {
+        if (!RateLimit::allowClient('download', 60, 600)) {
+            return $this->denied('unknown', 429);
+        }
         try {
             return $callback();
         } catch (DownloadDeniedException $e) {

@@ -13,17 +13,14 @@ use Throwable;
 class SendOrderEmailJob extends BaseJob
 {
     public int $orderId = 0;
-    public string $to = '';
     public bool $resend = false;
-    public string $accessToken = '';
-    public string $orderUrl = '';
-    /** @var list<array<string, mixed>> */
-    public array $files = [];
+    /** When true, rotate bearer tokens before sending. Public resend keeps this false. */
+    public bool $rotate = true;
 
     public function execute($queue): void
     {
         try {
-            Plugin::getInstance()->mailer->sendOrderEmail($this->orderId, $this->to, $this->resend, $this->orderUrl, $this->files);
+            Plugin::getInstance()->mailer->deliverOrderEmail($this->orderId, $this->resend, $this->rotate);
         } catch (Throwable $e) {
             if (!$this->resend) {
                 Plugin::getInstance()->mailer->queueAdminAlert(

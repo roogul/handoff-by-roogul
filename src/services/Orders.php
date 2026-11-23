@@ -12,6 +12,7 @@ use craft\helpers\UrlHelper;
 use DateTime;
 use DateTimeImmutable;
 use roogul\handoff\domain\ConsentDecision;
+use roogul\handoff\domain\RateLimit;
 use roogul\handoff\domain\Reference;
 use roogul\handoff\domain\RefundPolicy;
 use roogul\handoff\domain\Token;
@@ -50,7 +51,8 @@ class Orders extends Component
             if ($needle !== null && $needle !== '' && strcasecmp((string)$order->reference, $needle) !== 0) {
                 continue;
             }
-            Plugin::getInstance()->mailer->queueOrderEmail((int)$order->id, true);
+            // Public resend reuses sealed links — does not rotate tokens.
+            Plugin::getInstance()->mailer->queueOrderEmail((int)$order->id, true, false);
         }
     }
 
@@ -204,20 +206,15 @@ class Orders extends Component
 
     private function withinResendLimit(string $email): bool
     {
-        $cache = Craft::$app->getCache();
         $ip = (string)Craft::$app->getRequest()->getUserIP();
-        $keys = [
-            'handoff-by-roogul:resend:ip:' . hash('sha256', $ip),
-            'handoff-by-roogul:resend:email:' . hash('sha256', $email),
-        ];
-        foreach ($keys as $key) {
-            if ((int)$cache->get($key) >= 3) {
-                return false;
-            }
+        $emailBucket = 'resend:email:' . hash('sha256', $email);
+        $ipBucket = 'resend:ip:' . hash('sha256', $ip);
+        // Peek both buckets first so a blocked IP does not burn the email quota.
+        if (!RateLimit::remaining($emailBucket, 3) || !RateLimit::remaining($ipBucket, 3)) {
+            return false;
         }
-        foreach ($keys as $key) {
-            $cache->set($key, (int)$cache->get($key) + 1, 3600);
-        }
+        RateLimit::hit($emailBucket, 3, 3600);
+        RateLimit::hit($ipBucket, 3, 3600);
 
         return true;
     }

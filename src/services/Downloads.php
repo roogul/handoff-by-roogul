@@ -16,6 +16,8 @@ use DateTimeImmutable;
 use DateTimeZone;
 use roogul\handoff\domain\DownloadPolicy;
 use roogul\handoff\domain\Entitlement;
+use roogul\handoff\domain\Secret;
+use roogul\handoff\domain\ThanksGate;
 use roogul\handoff\domain\Token;
 use roogul\handoff\elements\Order;
 use roogul\handoff\errors\DownloadDeniedException;
@@ -89,21 +91,34 @@ class Downloads extends Component
     }
 
     /**
-     * Rotates the order access token and every file token.
-     * Raw tokens are returned to the mailer and are not stored.
+     * Issues (or recovers) order and file download links for email delivery.
+     * When $rotate is false, existing sealed tokens are reused so public resend
+     * cannot invalidate a buyer's active links. Legacy rows without ciphers fall
+     * back to a one-time rotation.
      *
      * @return array{accessToken: string, orderUrl: string, files: list<array{grantId: int, token: string, filename: string, url: string, expiresAt: string, limit: int}>}
      */
-    public function issueLinks(Order $order, bool $resetExpiry): array
+    public function issueLinks(Order $order, bool $resetExpiry, bool $rotate = true): array
     {
+        if (!$rotate) {
+            $recovered = $this->recoverLinks($order, $resetExpiry);
+            if ($recovered !== null) {
+                return $recovered;
+            }
+        }
+
         $accessToken = Token::generate();
         $order->accessTokenHash = Token::hash($accessToken);
+        $order->accessTokenCipher = Secret::seal($accessToken);
         Craft::$app->getElements()->saveElement($order, false);
 
         $files = [];
         foreach ($this->grantsForOrder((int)$order->id) as $grant) {
             $token = Token::generate();
-            $update = ['tokenHash' => Token::hash($token)];
+            $update = [
+                'tokenHash' => Token::hash($token),
+                'tokenCipher' => Secret::seal($token),
+            ];
             if ($resetExpiry) {
                 $update['expiresAt'] = Db::prepareDateForDb($this->extendedExpiry($grant));
             }
@@ -150,10 +165,14 @@ class Downloads extends Component
         return $this->sendGrant($grant);
     }
 
-    public function responseForSession(string $sessionId, int $grantId): Response
+    public function responseForThanksGate(string $gate, int $grantId): Response
     {
-        $order = Plugin::getInstance()->orders->findBySessionId($sessionId);
-        if ($order === null) {
+        $orderId = ThanksGate::orderId($gate);
+        if ($orderId === null) {
+            throw new DownloadDeniedException('unknown', 404);
+        }
+        $order = Order::find()->id($orderId)->status(null)->one();
+        if (!$order instanceof Order) {
             throw new DownloadDeniedException('unknown', 404);
         }
         $grant = $this->grantForOrder((int)$order->id, $grantId);
@@ -162,6 +181,45 @@ class Downloads extends Component
         }
 
         return $this->sendGrant($grant);
+    }
+
+    /**
+     * @return array{accessToken: string, orderUrl: string, files: list<array{grantId: int, token: string, filename: string, url: string, expiresAt: string, limit: int}>}|null
+     */
+    private function recoverLinks(Order $order, bool $resetExpiry): ?array
+    {
+        $accessToken = Secret::open($order->accessTokenCipher);
+        if ($accessToken === null || !Token::matches((string)$order->accessTokenHash, $accessToken)) {
+            return null;
+        }
+
+        $files = [];
+        foreach ($this->grantsForOrder((int)$order->id) as $grant) {
+            $token = Secret::open(isset($grant['tokenCipher']) ? (string)$grant['tokenCipher'] : null);
+            if ($token === null || !Token::matches((string)$grant['tokenHash'], $token)) {
+                return null;
+            }
+            $expiresAt = (string)$grant['expiresAt'];
+            if ($resetExpiry) {
+                $expiresAt = (string)Db::prepareDateForDb($this->extendedExpiry($grant));
+                DownloadRecord::updateAll(['expiresAt' => $expiresAt], ['id' => $grant['id']]);
+            }
+            $asset = $grant['assetId'] ? Asset::find()->id((int)$grant['assetId'])->status(null)->one() : null;
+            $files[] = [
+                'grantId' => (int)$grant['id'],
+                'token' => $token,
+                'filename' => $asset?->getFilename() ?: 'Download',
+                'url' => UrlHelper::siteUrl('handoff/download/' . $token),
+                'expiresAt' => $expiresAt,
+                'limit' => (int)$grant['downloadLimit'],
+            ];
+        }
+
+        return [
+            'accessToken' => $accessToken,
+            'orderUrl' => UrlHelper::siteUrl('handoff/orders/' . $accessToken),
+            'files' => $files,
+        ];
     }
 
     /** @return list<array<string, mixed>> */

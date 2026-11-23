@@ -1,5 +1,15 @@
 # Release Notes for Handoff by ROOGUL
 
+## 1.0.1 - 2026-11-23
+
+Security hardening after Plugin Store launch:
+
+- Thanks-page downloads use a short-lived HMAC gate instead of the Stripe Checkout `session_id`.
+- Public resend reuses sealed delivery links and no longer rotates buyer tokens (CP resend still rotates for lost-link recovery).
+- Delivery queue jobs store only `orderId` / flags — raw bearer tokens are minted inside the worker.
+- Rate limits on checkout, order status polling, downloads, and resend.
+- Migration `1.4.0` adds encrypted token cipher columns for link reuse.
+
 ## 1.0.0 - 2026-11-19
 
 First release of **Handoff by ROOGUL** (`roogul/handoff-by-roogul`).
