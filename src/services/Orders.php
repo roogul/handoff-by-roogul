@@ -11,7 +11,10 @@ use craft\elements\Entry;
 use craft\helpers\UrlHelper;
 use DateTime;
 use DateTimeImmutable;
+use roogul\handoff\domain\ConsentCopy;
 use roogul\handoff\domain\ConsentDecision;
+use roogul\handoff\domain\CrmTags;
+use roogul\handoff\domain\ProductKind;
 use roogul\handoff\domain\RateLimit;
 use roogul\handoff\domain\Reference;
 use roogul\handoff\domain\RefundPolicy;
@@ -92,10 +95,11 @@ class Orders extends Component
             $consent = ConsentDecision::fromStripeConsent($session->consent);
             $items = $this->resolveLineItems($session);
             $hasProduct = $items !== [];
-            $hasFiles = false;
+            // A session is deliverable without files. A download needs at least one file.
+            $hasDeliverable = false;
             foreach ($items as $item) {
-                if ($item['fileIds'] !== []) {
-                    $hasFiles = true;
+                if ($item['kind'] === ProductKind::SESSION || $item['fileIds'] !== []) {
+                    $hasDeliverable = true;
                     break;
                 }
             }
@@ -110,12 +114,15 @@ class Orders extends Component
                 $fulfilDownloads = false;
                 $reason = 'product_missing';
             }
-            if ($fulfilDownloads && !$hasFiles) {
+            if ($fulfilDownloads && !$hasDeliverable) {
                 $fulfilDownloads = false;
                 $reason = 'files_missing';
             }
 
-            $order = $this->newOrder($session, $consent, $reason, $settings->consentText, $session->consentTextVersion);
+            $currentText = $session->consentTextVersion === ConsentCopy::SESSION_VERSION
+                ? $settings->sessionConsentText
+                : $settings->consentText;
+            $order = $this->newOrder($session, $consent, $reason, $currentText, $session->consentTextVersion);
             $order->marketingOptIn = $session->marketingOptIn;
             $this->saveOrder($order);
 
@@ -127,9 +134,16 @@ class Orders extends Component
                     $item['amount'],
                     $item['title'],
                     $item['fileIds'],
+                    $item['kind'],
+                    $item['note'],
+                    $item['crmGhlTags'],
                 );
                 if ($fulfilDownloads && $item['product'] instanceof DigitalProduct && $item['fileIds'] !== []) {
                     Plugin::getInstance()->downloads->createGrantsForLine($line, $item['product'], $item['fileIds']);
+                    $deliver = true;
+                }
+                if ($fulfilDownloads && $item['kind'] === ProductKind::SESSION) {
+                    // No grants for a session. The confirmation email is what delivers it.
                     $deliver = true;
                 }
             }
@@ -229,7 +243,7 @@ class Orders extends Component
     }
 
     /**
-     * @return list<array{entry: ?Entry, product: ?DigitalProduct, fileIds: list<int>, amount: ?int, title: string}>
+     * @return list<array{entry: ?Entry, product: ?DigitalProduct, fileIds: list<int>, kind: string, note: ?string, crmGhlTags: list<string>, amount: ?int, title: string}>
      */
     private function resolveLineItems(CheckoutSessionData $session): array
     {
@@ -249,6 +263,9 @@ class Orders extends Component
                 'entry' => $entry,
                 'product' => $product,
                 'fileIds' => $product instanceof DigitalProduct ? $product->fileIds : [],
+                'kind' => $product instanceof DigitalProduct ? $product->kind : ProductKind::DOWNLOAD,
+                'note' => $product instanceof DigitalProduct ? $product->sessionNote : null,
+                'crmGhlTags' => $product instanceof DigitalProduct ? $product->crmGhlTags : [],
                 'amount' => $session->lineAmount ?? $product?->price,
                 'title' => $entry?->title ?: ($session->lineDescription ?: 'Digital product'),
             ]];
@@ -269,6 +286,9 @@ class Orders extends Component
                 'entry' => $entry,
                 'product' => $product,
                 'fileIds' => $product instanceof DigitalProduct ? $product->fileIds : [],
+                'kind' => $product instanceof DigitalProduct ? $product->kind : ProductKind::DOWNLOAD,
+                'note' => $product instanceof DigitalProduct ? $product->sessionNote : null,
+                'crmGhlTags' => $product instanceof DigitalProduct ? $product->crmGhlTags : [],
                 'amount' => $line->amount ?? $product?->price,
                 'title' => $entry?->title ?: ($line->description ?: 'Digital product'),
             ];
@@ -320,7 +340,8 @@ class Orders extends Component
 
     private function newOrder(CheckoutSessionData $session, ConsentDecision $consent, ?string $reason, string $currentText, ?string $version): Order
     {
-        $settingsVersion = $version !== null ? (int)$version : null;
+        // Session checkouts carry the text 'session' rather than a numbered version.
+        $settingsVersion = $version !== null && ctype_digit($version) ? (int)$version : null;
         $stored = $settingsVersion ? ConsentVersionRecord::findOne(['version' => $settingsVersion]) : null;
         $accepted = $consent->fulfil;
         $order = new Order();
@@ -385,6 +406,9 @@ class Orders extends Component
         ?int $amount,
         string $title,
         array $fileIds,
+        string $kind = ProductKind::DOWNLOAD,
+        ?string $note = null,
+        array $crmGhlTags = [],
     ): OrderLineRecord {
         $line = new OrderLineRecord();
         $line->orderId = (int)$order->id;
@@ -392,6 +416,10 @@ class Orders extends Component
         $line->titleSnapshot = $title !== '' ? $title : 'Digital product';
         $line->priceSnapshot = $amount ?? $product?->price ?? 0;
         $line->fileAssetIds = json_encode(array_values($fileIds)) ?: '[]';
+        $line->deliveryKind = ProductKind::normalise($kind);
+        $line->deliveryNote = $note;
+        // Snapshot the CRM tags at purchase so later product edits don't change past orders.
+        $line->crmGhlTags = json_encode(CrmTags::fromStored($crmGhlTags)) ?: '[]';
         $line->save(false);
 
         return $line;

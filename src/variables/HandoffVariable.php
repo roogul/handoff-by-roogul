@@ -55,6 +55,52 @@ class HandoffVariable
     }
 
     /**
+     * Renders an "Add to cart" form. Returns an empty string when the entry is not currently
+     * sellable. Buyers check out from the cart page, so this does not go to Stripe directly.
+     *
+     * @param array{label?: string, class?: string} $options
+     */
+    public function addToCartForm(mixed $entry, array $options = []): Markup
+    {
+        if (!$entry instanceof Entry || !Plugin::getInstance()->products->isPurchasable($entry)) {
+            return new Markup('', Craft::$app->charset);
+        }
+
+        $label = (string)($options['label'] ?? Craft::t('handoff-by-roogul', 'Add to cart'));
+        $class = trim((string)($options['class'] ?? ''));
+        $html = Html::beginForm(UrlHelper::actionUrl('handoff-by-roogul/cart/add'), 'post', [
+            'class' => 'shop-cart-form',
+            'accept-charset' => 'UTF-8',
+        ]);
+        $html .= Html::csrfInput();
+        $html .= Html::hiddenInput('entryId', (string)$entry->id);
+        $html .= Html::submitButton($label, [
+            'class' => trim('shop-cart-button ' . $class),
+        ]);
+        $html .= Html::endForm();
+
+        return new Markup($html, Craft::$app->charset);
+    }
+
+    /**
+     * Number of items in the current browser's cart. Not checked against availability until the
+     * cart page loads.
+     */
+    public function cartCount(): int
+    {
+        return Plugin::getInstance()->cart->count();
+    }
+
+    public function isInCart(mixed $entry): bool
+    {
+        if (!$entry instanceof Entry) {
+            return false;
+        }
+
+        return Plugin::getInstance()->cart->contains((int)$entry->id);
+    }
+
+    /**
      * Formatted selling price (sale price when live, otherwise catalogue).
      */
     public function price(mixed $entry): string

@@ -2,7 +2,7 @@
 
 Sell ebooks and digital downloads with Stripe Checkout.
 
-This is a Craft 5 plugin for sites that sell a few downloadable products. It is not a replacement for a full commerce system: there is no cart, no shipping, no stock, and no customer accounts. Stripe is the source of truth for money, tax, receipts, promotion codes, and refunds. Craft owns the catalogue and decides who can download which file.
+This is a Craft 5 plugin for sites that sell a few downloadable products. It is not a replacement for a full commerce system: there is no shipping, no stock, and no customer accounts. Buyers can buy one product straight away, or add several to a per-browser cart and check out together. Stripe is the source of truth for money, tax, receipts, promotion codes, and refunds. Craft owns the catalogue and decides who can download which file.
 
 **This plugin is not legal advice.** The cancellation waiver is a starting point for UK digital-content sales. You are responsible for your own terms, and for configuring Stripe Tax and the Terms of Service URL.
 
@@ -73,7 +73,7 @@ php craft handoff-by-roogul/sync
 
 1. Create a filesystem with **public URLs turned off**, and a volume that uses it (Setup step 6).
 2. Choose that volume under **Handoff → Settings → Downloads**. A volume whose files have public URLs is rejected.
-3. Add a **Digital Product** field to an entry type. Set a catalogue price above zero and at least one file from the private volume. Optional **sale** (price, enable switch, start/end) sits on the field; tax code, download limits, **offer price**, and **offer upsells** live under Advanced.
+3. Add a **Digital Product** field to an entry type. Set a catalogue price above zero. For a **Download**, add at least one file from the private volume. For a **Session**, no file is needed (see Sessions below). Optional **sale** (price, enable switch, start/end) sits on the field; tax code, download limits, **offer price**, and **offer upsells** live under Advanced.
 4. Save the entry. Sync runs in the queue, so a Stripe outage does not block the save. The field shows the Stripe product id, any error, and a link to the Dashboard.
 
 ### Offer upsells
@@ -85,7 +85,28 @@ Buy now can open a one-shot **offer step** (`/handoff/offer`) before Stripe Chec
 3. `craft.handoff.buyForm` posts to `handoff-by-roogul/checkout/start`. If the primary has valid upsells, the buyer lands on the offer page; otherwise Checkout starts immediately.
 4. Selected upsells use their offer Stripe Price. The primary always uses the catalogue Price. Server-side allowlisting ignores anything not configured on the primary.
 
-There is no persistent cart. Quantity is always one per product.
+### Cart
+
+Two purchase paths run side by side. Pick one per button in your template:
+
+- **Buy now** (`craft.handoff.buyForm`) goes to the offer step for that product, then Stripe Checkout. Only that product is bought.
+- **Add to cart** (`craft.handoff.addToCartForm`) adds the product to the buyer's cart. The buyer checks out from `/handoff/cart`, and every cart item goes into one Stripe Checkout Session.
+
+The cart is held in the browser's session. There are no customer accounts, so it does not follow the buyer to another device. It holds up to 20 items. Quantity is always one per product, so a product can only be in the cart once.
+
+Buy now leaves other cart items alone. Cart items are removed only when the thanks page is reached for a checkout that bought them, so a cancelled Checkout keeps the cart as it was.
+
+**Offer step before cart checkout.** Under **Handoff → Settings → Checkout**, **Show the offer step before cart checkout** controls whether the cart checkout shows upsells first. The offers come from every item in the cart, with duplicates and anything already in the cart removed. Turn it off to go straight from the cart to Stripe. Buy now always follows its own product's upsells.
+
+### Sessions
+
+Set **Product type** to **Session** on the Digital Product field to sell a 1-1 session or meeting. A session has no file. It is bought with Buy now or added to the cart, the same as a download.
+
+- **Delivery is manual.** After payment the buyer gets a confirmation email, and the thanks and order pages show the session title and the **Session note**. If the note is blank, a default line says the buyer will be contacted to arrange the session. The plugin sends no booking link.
+- **Scheduling happens outside the plugin.** A CRM-side automation books and follows up. Nothing in Handoff picks a time.
+- **Packs are separate products.** A pack of several sessions is its own product with its own price. There is no quantity.
+- **Sessions and downloads never share a cart or checkout.** Adding a session to a cart that holds downloads (or the reverse) is refused, and checkout refuses a mixed basket. Upsells are filtered to the primary product's kind, so a session never offers a download and the reverse.
+- **Session terms** use the text under **Handoff → Settings → Consent** (`sessionConsentText`), which is a placeholder until it has been reviewed. Each order keeps a snapshot of the text it was sold under. Session terms have no version history yet, so changing them does not create a new version number.
 
 Currency comes from plugin settings (GBP by default). One currency per catalogue. Prices are sent to Stripe as **tax-inclusive** unless you switch tax behaviour to exclusive.
 
@@ -95,6 +116,10 @@ Currency comes from plugin settings (GBP by default). One currency per catalogue
 
 ```twig
 {{ craft.handoff.buyForm(entry, { label: 'Buy now', class: 'btn' }) }}
+{{ craft.handoff.addToCartForm(entry, { label: 'Add to cart', class: 'btn' }) }}
+
+{{ craft.handoff.cartCount() }}           {# items in this browser's cart #}
+{{ craft.handoff.isInCart(entry) }}       {# true when the entry is already in the cart #}
 
 {{ craft.handoff.price(entry) }}          {# selling price (sale when live) #}
 {{ craft.handoff.compareAtPrice(entry) }} {# catalogue when on sale, else empty #}
@@ -135,7 +160,8 @@ Override these site templates when you want them in your own layout:
 
 | Template | Route |
 |---|---|
-| `handoff/offer` | `/handoff/offer` |
+| `handoff/offer` | `/handoff/offer` (buy now, and `?cart=1` for cart checkout) |
+| `handoff/cart` | `/handoff/cart` |
 | `handoff/thanks` (or the path in settings) | `/handoff/thanks` |
 | `handoff/order` | `/handoff/orders/{token}` |
 | `handoff/download-denied` | failed download |
@@ -157,6 +183,7 @@ Default limit is 5 downloads and 30 days, snapshotted onto the grant. A full ref
 Exclude these paths from Blitz and any CDN cache:
 
 ```
+/handoff/cart
 /handoff/offer
 /handoff/thanks
 /handoff/thanks/*
@@ -188,4 +215,4 @@ Unit tests cover pricing, download rules, refunds, consent, Checkout parameters,
 
 ## Not in this version
 
-Free products, bundles, a persistent multi-item cart, PDF watermarking, and sales reports. The one-shot offer step and CRM connectors (Brevo / GHL) are available; a lasting cart is not. Phase notes for the rest live in the product spec.
+Free products, bundles, quantities above one, carts that follow the buyer across devices, session booking or calendars, shipping, stock, PDF watermarking, and sales reports. The buy-now and cart offer steps and CRM connectors (Brevo / GHL) are available. Phase notes for the rest live in the product spec.

@@ -27,6 +27,7 @@ use roogul\handoff\elements\Order;
 use roogul\handoff\fields\DigitalProductField;
 use roogul\handoff\models\Settings;
 use roogul\handoff\records\ConsentVersionRecord;
+use roogul\handoff\services\Cart;
 use roogul\handoff\services\Checkout;
 use roogul\handoff\services\Crm;
 use roogul\handoff\services\Downloads;
@@ -41,6 +42,7 @@ use yii\base\Event;
 /**
  * @property Products $products
  * @property Checkout $checkout
+ * @property Cart $cart
  * @property Orders $orders
  * @property Downloads $downloads
  * @property Webhooks $webhooks
@@ -51,7 +53,7 @@ use yii\base\Event;
  */
 class Plugin extends BasePlugin
 {
-    public string $schemaVersion = '1.4.0';
+    public string $schemaVersion = '1.6.0';
     public bool $hasCpSettings = true;
     public bool $hasCpSection = true;
 
@@ -61,6 +63,7 @@ class Plugin extends BasePlugin
             'components' => [
                 'products' => Products::class,
                 'checkout' => Checkout::class,
+                'cart' => Cart::class,
                 'orders' => Orders::class,
                 'downloads' => Downloads::class,
                 'webhooks' => Webhooks::class,
@@ -101,6 +104,7 @@ class Plugin extends BasePlugin
         Event::on(UrlManager::class, UrlManager::EVENT_REGISTER_SITE_URL_RULES, function(RegisterUrlRulesEvent $event) {
             $event->rules['handoff/thanks'] = 'handoff-by-roogul/orders/thanks';
             $event->rules['handoff/offer'] = 'handoff-by-roogul/offer/index';
+            $event->rules['handoff/cart'] = 'handoff-by-roogul/cart/index';
             $event->rules['handoff/resend'] = 'handoff-by-roogul/orders/resend-form';
             $event->rules['handoff/thanks/download/<gate:[A-Za-z0-9_-]+>/<grantId:\d+>'] = 'handoff-by-roogul/downloads/thanks';
             $event->rules['handoff/orders/<token:[A-Za-z0-9_-]+>'] = 'handoff-by-roogul/orders/view';

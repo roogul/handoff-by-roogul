@@ -141,6 +141,13 @@
             on: settings.allowPromotionCodes,
             instructions: 'Buyers enter Stripe promotion codes on the hosted Checkout page.'|t('handoff-by-roogul'),
         }) }}
+        {{ forms.lightswitchField({
+            label: 'Show the offer step before cart checkout'|t('handoff-by-roogul'),
+            id: 'cartOfferStep',
+            name: 'settings[cartOfferStep]',
+            on: settings.cartOfferStep,
+            instructions: 'When buyers check out from the cart, show upsells from the items in the cart first. Turn off to go straight to Stripe Checkout. Buy now always follows its own product’s upsells.'|t('handoff-by-roogul'),
+        }) }}
         {{ forms.textField({
             label: 'Success template'|t('handoff-by-roogul'),
             id: 'successTemplate',
@@ -211,6 +218,16 @@
             required: true,
             errors: settings.getErrors('consentText'),
             instructions: 'Shown on Stripe Checkout as the terms acceptance message. Saving a change stores a new version. Current version: {version}.'|t('handoff-by-roogul', { version: settings.consentTextVersion }),
+        }) }}
+        {{ forms.textareaField({
+            label: 'Session terms text'|t('handoff-by-roogul'),
+            id: 'sessionConsentText',
+            name: 'settings[sessionConsentText]',
+            value: settings.sessionConsentText,
+            rows: 3,
+            required: true,
+            errors: settings.getErrors('sessionConsentText'),
+            instructions: 'Used instead of the waiver when a checkout contains sessions. The default is a placeholder. Replace it with terms for your sessions before selling them. Session terms are not versioned yet.'|t('handoff-by-roogul'),
         }) }}
     {% elseif selectedTab == 'emails' %}
         {{ forms.textField({

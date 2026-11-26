@@ -6,6 +6,7 @@ namespace roogul\handoff\crm;
 
 use Craft;
 use GuzzleHttp\Exception\GuzzleException;
+use roogul\handoff\domain\CrmTags;
 use RuntimeException;
 
 final class GhlAdapter implements CrmAdapterInterface
@@ -34,6 +35,14 @@ final class GhlAdapter implements CrmAdapterInterface
     public function sync(BuyerPayload $buyer): void
     {
         $contactId = $this->upsertContact($buyer);
+
+        // Order-wide tags from settings plus per-product tags from the order lines.
+        $tags = CrmTags::merge($this->tags, $buyer->crmGhlTags);
+        if ($tags !== []) {
+            // Add-tags appends and keeps any tags the contact already has.
+            $this->addTags($contactId, $tags);
+        }
+
         if ($this->createOpportunity && $this->pipelineId) {
             $this->openOpportunity($contactId, $buyer);
         }
@@ -43,19 +52,12 @@ final class GhlAdapter implements CrmAdapterInterface
     {
         $existing = $this->findContactId($buyer->email);
         if ($existing !== null) {
-            $this->request('PUT', '/contacts/' . $existing, [
-                'email' => $buyer->email,
-                'tags' => $this->tags,
-                'source' => 'Handoff by ROOGUL',
-            ]);
-
             return $existing;
         }
 
         $created = $this->request('POST', '/contacts/', [
             'locationId' => $this->locationId,
             'email' => $buyer->email,
-            'tags' => $this->tags,
             'source' => 'Handoff by ROOGUL',
         ]);
         $id = $created['contact']['id'] ?? $created['id'] ?? null;
@@ -64,6 +66,14 @@ final class GhlAdapter implements CrmAdapterInterface
         }
 
         return $id;
+    }
+
+    /** @param list<string> $tags */
+    private function addTags(string $contactId, array $tags): void
+    {
+        $this->request('POST', '/contacts/' . rawurlencode($contactId) . '/tags', [
+            'tags' => $tags,
+        ]);
     }
 
     private function findContactId(string $email): ?string

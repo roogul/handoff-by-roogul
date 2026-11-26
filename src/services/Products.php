@@ -12,6 +12,7 @@ use craft\fields\Assets;
 use craft\fields\PlainText;
 use craft\helpers\ElementHelper;
 use roogul\handoff\domain\OfferSelection;
+use roogul\handoff\domain\ProductKind;
 use roogul\handoff\elements\Order;
 use roogul\handoff\fields\DigitalProductField;
 use roogul\handoff\jobs\ArchiveProductJob;
@@ -72,7 +73,7 @@ class Products extends Component
         if ($product === null || $product->price === null || $product->price < 1) {
             return false;
         }
-        if ($product->fileIds === []) {
+        if (ProductKind::requiresFiles($product->kind) && $product->fileIds === []) {
             return false;
         }
         if ($product->syncStatus !== 'synced' || !$product->stripePriceId) {
@@ -132,6 +133,7 @@ class Products extends Component
             if ($id === (int)$primary->id) {
                 continue;
             }
+            // Downloads and sessions are never mixed in one checkout, so only offer the same kind.
             $entry = Entry::find()
                 ->id($id)
                 ->siteId((int)$primary->siteId)
@@ -139,12 +141,24 @@ class Products extends Component
                 ->drafts(false)
                 ->revisions(false)
                 ->one();
-            if ($entry && $this->isOfferableAsUpsell($entry)) {
+            if ($entry && $this->isOfferableAsUpsell($entry) && $this->value($entry)?->kind === $product->kind) {
                 $out[] = $entry;
             }
         }
 
         return $out;
+    }
+
+    /**
+     * A product can be sold if it is a session, or a download with at least one file.
+     */
+    public function hasDeliverable(DigitalProduct $product): bool
+    {
+        if ($product->isSession()) {
+            return true;
+        }
+
+        return $product->fileIds !== [];
     }
 
     public function hasValidUpsells(Entry $primary): bool
@@ -208,7 +222,7 @@ class Products extends Component
         }
 
         $product = $entry->getFieldValue($field->handle);
-        if (!$product instanceof DigitalProduct || $product->isEmpty() || $product->price === null || $product->price < 1 || $product->fileIds === []) {
+        if (!$product instanceof DigitalProduct || $product->isEmpty() || $product->price === null || $product->price < 1 || !$this->hasDeliverable($product)) {
             $this->queueArchive($entry, $field);
             return;
         }
@@ -261,7 +275,7 @@ class Products extends Component
         }
 
         $product = $this->value($entry);
-        if ($product === null || $product->price === null || $product->price < 1 || $product->fileIds === []) {
+        if ($product === null || $product->price === null || $product->price < 1 || !$this->hasDeliverable($product)) {
             $this->archiveEntry($entry, $field);
             return;
         }

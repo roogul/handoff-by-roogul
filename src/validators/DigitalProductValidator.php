@@ -6,6 +6,7 @@ namespace roogul\handoff\validators;
 
 use Craft;
 use craft\elements\Asset;
+use roogul\handoff\domain\ProductKind;
 use roogul\handoff\models\DigitalProduct;
 use roogul\handoff\Plugin;
 use yii\validators\Validator;
@@ -68,6 +69,26 @@ class DigitalProductValidator extends Validator
             }
         }
 
+        if (ProductKind::requiresFiles($value->kind)) {
+            $this->validateFiles($model, $attribute, $value);
+        }
+
+        if ($value->downloadLimit !== null && $value->downloadLimit < 1) {
+            $this->addError($model, $attribute, Craft::t('handoff-by-roogul', 'Download limit must be at least 1.'));
+        }
+        if ($value->downloadExpiryDays !== null && $value->downloadExpiryDays < 1) {
+            $this->addError($model, $attribute, Craft::t('handoff-by-roogul', 'Download expiry must be at least 1 day.'));
+        }
+        if ($value->taxCode === '') {
+            $this->addError($model, $attribute, Craft::t('handoff-by-roogul', 'A Stripe tax code is required.'));
+        }
+    }
+
+    /**
+     * Download products only. Sessions have no files and do not need a private volume.
+     */
+    private function validateFiles(object $model, string $attribute, DigitalProduct $value): void
+    {
         if ($value->fileIds === []) {
             $this->addError($model, $attribute, Craft::t('handoff-by-roogul', 'Choose at least one file.'));
         }
@@ -95,16 +116,6 @@ class DigitalProductValidator extends Validator
                     break;
                 }
             }
-        }
-
-        if ($value->downloadLimit !== null && $value->downloadLimit < 1) {
-            $this->addError($model, $attribute, Craft::t('handoff-by-roogul', 'Download limit must be at least 1.'));
-        }
-        if ($value->downloadExpiryDays !== null && $value->downloadExpiryDays < 1) {
-            $this->addError($model, $attribute, Craft::t('handoff-by-roogul', 'Download expiry must be at least 1 day.'));
-        }
-        if ($value->taxCode === '') {
-            $this->addError($model, $attribute, Craft::t('handoff-by-roogul', 'A Stripe tax code is required.'));
         }
     }
 }

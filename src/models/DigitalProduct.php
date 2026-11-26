@@ -10,7 +10,9 @@ use craft\elements\Entry;
 use craft\helpers\DateTimeHelper;
 use DateTimeImmutable;
 use DateTimeInterface;
+use roogul\handoff\domain\CrmTags;
 use roogul\handoff\domain\Money;
+use roogul\handoff\domain\ProductKind;
 use roogul\handoff\domain\SaleSchedule;
 
 /**
@@ -18,6 +20,12 @@ use roogul\handoff\domain\SaleSchedule;
  */
 class DigitalProduct extends Model
 {
+    /** download (files) or session (no files; a note is shown after purchase). See ProductKind. */
+    public string $kind = ProductKind::DOWNLOAD;
+    /** Shown to the buyer after a session purchase, for example what happens next. */
+    public ?string $sessionNote = null;
+    /** @var list<string> GoHighLevel tags added to the buyer's contact after purchase. */
+    public array $crmGhlTags = [];
     public ?int $price = null;
     public string $currency = 'GBP';
     /** @var list<int> */
@@ -69,6 +77,9 @@ class DigitalProduct extends Model
         }
 
         $product = new self();
+        $product->kind = ProductKind::normalise(is_string($value['kind'] ?? null) ? $value['kind'] : null);
+        $product->sessionNote = self::nullableString($value['sessionNote'] ?? null);
+        $product->crmGhlTags = CrmTags::fromStored($value['crmGhlTags'] ?? []);
         $product->price = self::nullableInt($value['price'] ?? null);
         $product->currency = strtoupper((string)($value['currency'] ?? 'GBP'));
         $product->fileIds = self::idList($value['files'] ?? []);
@@ -100,6 +111,10 @@ class DigitalProduct extends Model
     public static function fromRequest(array $posted, string $currency): self
     {
         $product = self::blank($currency);
+        $product->kind = ProductKind::normalise(is_string($posted['kind'] ?? null) ? $posted['kind'] : null);
+        $note = trim((string)($posted['sessionNote'] ?? ''));
+        $product->sessionNote = $note !== '' ? $note : null;
+        $product->crmGhlTags = CrmTags::fromString(is_string($posted['crmGhlTags'] ?? null) ? $posted['crmGhlTags'] : '');
         $rawPrice = trim((string)($posted['price'] ?? ''));
         if ($rawPrice !== '') {
             try {
@@ -136,6 +151,13 @@ class DigitalProduct extends Model
         $product->taxCode = $taxCode !== '' ? $taxCode : 'txcd_10302000';
         $product->downloadLimit = self::postedOptionalInt($posted['downloadLimit'] ?? null);
         $product->downloadExpiryDays = self::postedOptionalInt($posted['downloadExpiryDays'] ?? null);
+
+        if ($product->kind === ProductKind::SESSION) {
+            // A session has no files or download settings, so anything posted for them is dropped.
+            $product->fileIds = [];
+            $product->downloadLimit = null;
+            $product->downloadExpiryDays = null;
+        }
 
         return $product;
     }
@@ -176,9 +198,17 @@ class DigitalProduct extends Model
         }
     }
 
+    public function isSession(): bool
+    {
+        return $this->kind === ProductKind::SESSION;
+    }
+
     public function isEmpty(): bool
     {
-        return $this->price === null
+        return $this->kind === ProductKind::DOWNLOAD
+            && $this->sessionNote === null
+            && $this->crmGhlTags === []
+            && $this->price === null
             && !$this->priceInvalid
             && $this->fileIds === []
             && $this->offerPrice === null
@@ -255,6 +285,11 @@ class DigitalProduct extends Model
         return $this->formatMinor($this->salePrice);
     }
 
+    public function crmGhlTagsInput(): string
+    {
+        return implode(', ', $this->crmGhlTags);
+    }
+
     /** @return list<Asset> */
     public function assets(): array
     {
@@ -287,6 +322,9 @@ class DigitalProduct extends Model
     public function toStoredArray(): array
     {
         return [
+            'kind' => $this->kind,
+            'sessionNote' => $this->sessionNote,
+            'crmGhlTags' => $this->crmGhlTags,
             'price' => $this->price,
             'currency' => $this->currency,
             'files' => $this->fileIds,

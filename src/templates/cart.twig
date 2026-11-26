@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="{{ craft.app.language }}">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>{{ 'Your cart'|t('handoff-by-roogul') }} — {{ siteName }}</title>
+    {% include 'handoff-by-roogul/_frontend/styles' %}
+</head>
+<body class="ho-body">
+<div class="ho-shell">
+    {% include 'handoff-by-roogul/_frontend/header' with { pageTitle: 'Your cart'|t('handoff-by-roogul') } %}
+
+    <div class="ho-content">
+        {% set error = craft.app.session.getFlash('error') %}
+        {% set notice = craft.app.session.getFlash('notice') %}
+        {% if error %}
+            <p class="ho-note" role="alert">{{ error }}</p>
+        {% endif %}
+        {% if notice %}
+            <p class="ho-note" role="status">{{ notice }}</p>
+        {% endif %}
+        {% if dropped %}
+            <p class="ho-note" role="alert">{{ 'Some items are no longer available and have been removed from your cart.'|t('handoff-by-roogul') }}</p>
+        {% endif %}
+
+        {% if items|length %}
+            <p class="ho-lede">{{ 'Digital downloads. Each item is one copy. Tax and any promotion codes are applied on the next step.'|t('handoff-by-roogul') }}</p>
+
+            <section class="ho-section">
+                {% include 'handoff-by-roogul/_frontend/section' with {
+                    label: 'Your cart'|t('handoff-by-roogul'),
+                    showColumns: true,
+                    showQty: false
+                } %}
+                <div class="ho-table">
+                    {% for item in items %}
+                        <div class="ho-table__row">
+                            <div class="ho-table__desc">
+                                <p class="ho-table__title"><a href="{{ item.url }}">{{ item.title }}</a></p>
+                                <form method="post" action="{{ actionUrl('handoff-by-roogul/cart/remove') }}" class="ho-cart-remove">
+                                    {{ csrfInput() }}
+                                    {{ hiddenInput('entryId', item.id) }}
+                                    <button type="submit" class="ho-link">{{ 'Remove'|t('handoff-by-roogul') }}</button>
+                                </form>
+                            </div>
+                            <div class="ho-table__amount">{{ craft.handoff.price(item) }}</div>
+                        </div>
+                    {% endfor %}
+                </div>
+            </section>
+
+            <section class="ho-section">
+                <div class="ho-totals">
+                    <div class="ho-total-row ho-total-row--sum">
+                        <p class="ho-total-row__label">{{ 'Subtotal'|t('handoff-by-roogul') }}</p>
+                        <p class="ho-total-row__value">{{ total }}</p>
+                    </div>
+                </div>
+
+                <form method="post" action="{{ actionUrl('handoff-by-roogul/cart/checkout') }}" id="ho-cart-checkout">
+                    {{ csrfInput() }}
+                    {{ actionInput('handoff-by-roogul/cart/checkout') }}
+
+                    {% if collectMarketingConsent %}
+                        <label class="ho-marketing">
+                            <input class="ho-marketing__input" type="checkbox" name="marketingOptIn" value="1">
+                            <span class="ho-check" aria-hidden="true">
+                                <svg class="ho-tick" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.5 6.2L5 8.5L9.5 3.5" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke="white"/></svg>
+                            </span>
+                            <span class="ho-marketing__label">{{ marketingConsentLabel }}</span>
+                        </label>
+                    {% endif %}
+
+                    <div class="ho-actions ho-actions--end">
+                        <button type="submit" class="ho-button">{{ 'Checkout'|t('handoff-by-roogul') }}</button>
+                    </div>
+                </form>
+            </section>
+        {% else %}
+            <p class="ho-lede">{{ 'Your cart is empty.'|t('handoff-by-roogul') }}</p>
+            <p class="ho-note">{{ 'Add a product from its page to start your cart.'|t('handoff-by-roogul') }}</p>
+        {% endif %}
+    </div>
+
+    {% include 'handoff-by-roogul/_frontend/footer' %}
+</div>
+</body>
+</html>

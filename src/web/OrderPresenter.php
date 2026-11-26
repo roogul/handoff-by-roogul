@@ -10,6 +10,7 @@ use DateTimeImmutable;
 use roogul\handoff\domain\DownloadPolicy;
 use roogul\handoff\domain\Entitlement;
 use roogul\handoff\domain\Money;
+use roogul\handoff\domain\ProductKind;
 use roogul\handoff\elements\Order;
 use roogul\handoff\Plugin;
 use roogul\handoff\records\OrderLineRecord;
@@ -72,7 +73,30 @@ final class OrderPresenter
             $out[] = [
                 'title' => (string)$line->titleSnapshot,
                 'price' => Money::format((int)$line->priceSnapshot, (string)$order->currency),
+                'kind' => ProductKind::normalise($line->deliveryKind ?? null),
+                'note' => $line->deliveryNote ?: null,
                 'files' => $files,
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Session lines, for the confirmation email and thanks page. Empty for download-only orders.
+     *
+     * @return list<array{title: string, note: ?string}>
+     */
+    public function sessions(Order $order): array
+    {
+        $out = [];
+        foreach (OrderLineRecord::find()->where(['orderId' => $order->id])->all() as $line) {
+            if (ProductKind::normalise($line->deliveryKind ?? null) !== ProductKind::SESSION) {
+                continue;
+            }
+            $out[] = [
+                'title' => (string)$line->titleSnapshot,
+                'note' => $line->deliveryNote ?: null,
             ];
         }
 

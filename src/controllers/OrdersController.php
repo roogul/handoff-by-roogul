@@ -61,6 +61,10 @@ class OrdersController extends Controller
     public function actionThanks(): Response
     {
         $sessionId = (string)$this->request->getQueryParam('session_id', '');
+        if ($sessionId !== '') {
+            // Only removes the entries this checkout bought. Unknown session IDs are a no-op.
+            Plugin::getInstance()->cart->forgetCheckout($sessionId);
+        }
         $order = $sessionId !== '' ? Plugin::getInstance()->orders->findBySessionId($sessionId) : null;
         $state = 'missing';
         if ($sessionId !== '') {

@@ -2,9 +2,25 @@
 
 {% set settings = craft.app.plugins.getPlugin('handoff-by-roogul').settings %}
 {% set volume = settings.privateVolumeUid ? craft.app.volumes.getVolumeByUid(settings.privateVolumeUid) : null %}
+{% set isSession = value.kind == 'session' %}
 
-<div class="shop-product-field">
-    <div class="shop-product-price">
+<div class="shop-product-field" id="{{ id }}-field">
+    <div class="shop-product-section">
+        {{ forms.selectField({
+            label: 'Product type'|t('handoff-by-roogul'),
+            id: id ~ '-kind',
+            name: name ~ '[kind]',
+            value: value.kind,
+            options: [
+                { label: 'Download. Private files, sent after payment'|t('handoff-by-roogul'), value: 'download' },
+                { label: 'Session. A 1-1 session or meeting, no file'|t('handoff-by-roogul'), value: 'session' },
+            ],
+            instructions: 'Downloads need at least one private file. Sessions need no file. Sessions and downloads are bought separately, so one checkout never holds both.'|t('handoff-by-roogul'),
+        }) }}
+    </div>
+
+    <div class="shop-product-section">
+        <h3>{{ 'Pricing'|t('handoff-by-roogul') }}</h3>
         {{ forms.textField({
             label: 'Price ({symbol})'|t('handoff-by-roogul', { symbol: currencySymbol }),
             id: id ~ '-price',
@@ -15,63 +31,138 @@
             placeholder: '12.00',
             instructions: 'Catalogue / RRP in {currency}. Buyers pay this unless a sale is active.'|t('handoff-by-roogul', { currency: currency }),
         }) }}
+
+        <div class="shop-product-subsection">
+            <h4>{{ 'Sale'|t('handoff-by-roogul') }}</h4>
+            {{ forms.lightswitchField({
+                label: 'Put on sale'|t('handoff-by-roogul'),
+                id: id ~ '-sale-enabled',
+                name: name ~ '[saleEnabled]',
+                on: value.saleEnabled,
+                instructions: 'When on (and within any schedule below), Checkout uses the sale price. Turn off to pause without clearing the fields.'|t('handoff-by-roogul'),
+            }) }}
+            {{ forms.textField({
+                label: 'Sale price ({symbol})'|t('handoff-by-roogul', { symbol: currencySymbol }),
+                id: id ~ '-sale-price',
+                name: name ~ '[salePrice]',
+                value: value.salePriceInput,
+                inputmode: 'decimal',
+                placeholder: '9.00',
+                instructions: 'Must be lower than the catalogue price. Synced to Stripe as a separate Price.'|t('handoff-by-roogul'),
+            }) }}
+            <div class="shop-product-row">
+                {{ forms.dateTimeField({
+                    label: 'Sale starts'|t('handoff-by-roogul'),
+                    id: id ~ '-sale-starts',
+                    name: name ~ '[saleStartsAt]',
+                    value: value.saleStartDate,
+                    instructions: 'Optional. Leave blank to start immediately when “Put on sale” is on.'|t('handoff-by-roogul'),
+                }) }}
+                {{ forms.dateTimeField({
+                    label: 'Sale ends'|t('handoff-by-roogul'),
+                    id: id ~ '-sale-ends',
+                    name: name ~ '[saleEndsAt]',
+                    value: value.saleEndDate,
+                    instructions: 'Optional. Leave blank for no end. After this time, Checkout returns to the catalogue price automatically.'|t('handoff-by-roogul'),
+                }) }}
+            </div>
+            {% if value.isOnSale %}
+                <p class="success">{{ 'Sale is live right now.'|t('handoff-by-roogul') }}</p>
+            {% elseif value.saleEnabled and value.salePrice %}
+                <p class="light">{{ 'Sale is configured but not currently live (check the schedule).'|t('handoff-by-roogul') }}</p>
+            {% endif %}
+        </div>
     </div>
 
-    <div class="shop-product-sale">
-        <h3>{{ 'Sale'|t('handoff-by-roogul') }}</h3>
-        {{ forms.lightswitchField({
-            label: 'Put on sale'|t('handoff-by-roogul'),
-            id: id ~ '-sale-enabled',
-            name: name ~ '[saleEnabled]',
-            on: value.saleEnabled,
-            instructions: 'When on (and within any schedule below), Checkout uses the sale price. Turn off to pause without clearing the fields.'|t('handoff-by-roogul'),
-        }) }}
+    <div class="shop-product-section">
+        <h3>{{ 'Delivery'|t('handoff-by-roogul') }}</h3>
+
+        <div data-product-kind="download"{% if isSession %} hidden{% endif %}>
+            {% if volume %}
+                {{ forms.elementSelectField({
+                    label: 'Files'|t('handoff-by-roogul'),
+                    id: id ~ '-files',
+                    name: name ~ '[files]',
+                    elementType: 'craft\\elements\\Asset',
+                    elements: value.assets,
+                    sources: ['volume:' ~ volume.uid],
+                    criteria: { volumeId: volume.id },
+                    viewMode: 'list',
+                    limit: null,
+                    instructions: 'Only files from the private volume “{name}”.'|t('handoff-by-roogul', { name: volume.name }),
+                }) }}
+            {% else %}
+                <p class="warning">{{ 'Choose a private volume in Handoff settings before adding files.'|t('handoff-by-roogul') }}</p>
+            {% endif %}
+            <div class="shop-product-row">
+                {{ forms.textField({
+                    label: 'Download limit'|t('handoff-by-roogul'),
+                    id: id ~ '-limit',
+                    name: name ~ '[downloadLimit]',
+                    value: value.downloadLimit,
+                    type: 'number',
+                    min: 1,
+                    placeholder: settings.defaultDownloadLimit,
+                    instructions: 'Leave blank to use the plugin default ({n}).'|t('handoff-by-roogul', { n: settings.defaultDownloadLimit }),
+                }) }}
+                {{ forms.textField({
+                    label: 'Download expiry (days)'|t('handoff-by-roogul'),
+                    id: id ~ '-expiry',
+                    name: name ~ '[downloadExpiryDays]',
+                    value: value.downloadExpiryDays,
+                    type: 'number',
+                    min: 1,
+                    placeholder: settings.defaultDownloadExpiryDays,
+                    instructions: 'Leave blank to use the plugin default ({n} days).'|t('handoff-by-roogul', { n: settings.defaultDownloadExpiryDays }),
+                }) }}
+            </div>
+        </div>
+
+        <div data-product-kind="session"{% if not isSession %} hidden{% endif %}>
+            {{ forms.textareaField({
+                label: 'Session note'|t('handoff-by-roogul'),
+                id: id ~ '-session-note',
+                name: name ~ '[sessionNote]',
+                value: value.sessionNote,
+                rows: 3,
+                instructions: 'Shown on the thanks page, order page and confirmation email after a session is bought. Leave blank for the default message. Scheduling happens outside the plugin.'|t('handoff-by-roogul'),
+            }) }}
+        </div>
+    </div>
+
+    <div class="shop-product-section">
+        <h3>{{ 'Offers and upsells'|t('handoff-by-roogul') }}</h3>
         {{ forms.textField({
-            label: 'Sale price ({symbol})'|t('handoff-by-roogul', { symbol: currencySymbol }),
-            id: id ~ '-sale-price',
-            name: name ~ '[salePrice]',
-            value: value.salePriceInput,
+            label: 'Offer price ({symbol})'|t('handoff-by-roogul', { symbol: currencySymbol }),
+            id: id ~ '-offer-price',
+            name: name ~ '[offerPrice]',
+            value: value.offerPriceInput,
             inputmode: 'decimal',
             placeholder: '9.00',
-            instructions: 'Must be lower than the catalogue price. Synced to Stripe as a separate Price.'|t('handoff-by-roogul'),
+            instructions: 'Optional. Used when this product is added as an upsell on another product’s offer step. Must be lower than the catalogue price.'|t('handoff-by-roogul'),
         }) }}
-        {{ forms.dateTimeField({
-            label: 'Sale starts'|t('handoff-by-roogul'),
-            id: id ~ '-sale-starts',
-            name: name ~ '[saleStartsAt]',
-            value: value.saleStartDate,
-            instructions: 'Optional. Leave blank to start immediately when “Put on sale” is on.'|t('handoff-by-roogul'),
-        }) }}
-        {{ forms.dateTimeField({
-            label: 'Sale ends'|t('handoff-by-roogul'),
-            id: id ~ '-sale-ends',
-            name: name ~ '[saleEndsAt]',
-            value: value.saleEndDate,
-            instructions: 'Optional. Leave blank for no end. After this time, Checkout returns to the catalogue price automatically.'|t('handoff-by-roogul'),
-        }) }}
-        {% if value.isOnSale %}
-            <p class="success">{{ 'Sale is live right now.'|t('handoff-by-roogul') }}</p>
-        {% elseif value.saleEnabled and value.salePrice %}
-            <p class="light">{{ 'Sale is configured but not currently live (check the schedule).'|t('handoff-by-roogul') }}</p>
-        {% endif %}
-    </div>
-
-    {% if volume %}
         {{ forms.elementSelectField({
-            label: 'Files'|t('handoff-by-roogul'),
-            id: id ~ '-files',
-            name: name ~ '[files]',
-            elementType: 'craft\\elements\\Asset',
-            elements: value.assets,
-            sources: ['volume:' ~ volume.uid],
-            criteria: { volumeId: volume.id },
+            label: 'Offer upsells'|t('handoff-by-roogul'),
+            id: id ~ '-upsells',
+            name: name ~ '[upsells]',
+            elementType: 'craft\\elements\\Entry',
+            elements: value.upsellEntries,
             viewMode: 'list',
             limit: null,
-            instructions: 'Only files from the private volume “{name}”.'|t('handoff-by-roogul', { name: volume.name }),
+            instructions: 'Products offered after Buy now, before Stripe Checkout. Each upsell needs its own offer price synced to Stripe.'|t('handoff-by-roogul'),
         }) }}
-    {% else %}
-        <p class="warning">{{ 'Choose a private volume in Handoff settings before adding files.'|t('handoff-by-roogul') }}</p>
-    {% endif %}
+    </div>
+
+    <div class="shop-product-section">
+        <h3>{{ 'GoHighLevel'|t('handoff-by-roogul') }}</h3>
+        {{ forms.textField({
+            label: 'GoHighLevel tags'|t('handoff-by-roogul'),
+            id: id ~ '-crm-ghl-tags',
+            name: name ~ '[crmGhlTags]',
+            value: value.crmGhlTagsInput,
+            instructions: 'Comma-separated. Added to the buyer’s GoHighLevel contact after purchase, alongside the order-wide tags in Handoff settings. Only used when GoHighLevel is enabled.'|t('handoff-by-roogul'),
+        }) }}
+    </div>
 
     <details class="shop-product-advanced">
         <summary>{{ 'Advanced'|t('handoff-by-roogul') }}</summary>
@@ -82,45 +173,6 @@
                 name: name ~ '[taxCode]',
                 value: value.taxCode,
                 instructions: 'Defaults to txcd_10302000 (ebooks).'|t('handoff-by-roogul'),
-            }) }}
-            {{ forms.textField({
-                label: 'Download limit'|t('handoff-by-roogul'),
-                id: id ~ '-limit',
-                name: name ~ '[downloadLimit]',
-                value: value.downloadLimit,
-                type: 'number',
-                min: 1,
-                placeholder: settings.defaultDownloadLimit,
-                instructions: 'Leave blank to use the plugin default ({n}).'|t('handoff-by-roogul', { n: settings.defaultDownloadLimit }),
-            }) }}
-            {{ forms.textField({
-                label: 'Download expiry (days)'|t('handoff-by-roogul'),
-                id: id ~ '-expiry',
-                name: name ~ '[downloadExpiryDays]',
-                value: value.downloadExpiryDays,
-                type: 'number',
-                min: 1,
-                placeholder: settings.defaultDownloadExpiryDays,
-                instructions: 'Leave blank to use the plugin default ({n} days).'|t('handoff-by-roogul', { n: settings.defaultDownloadExpiryDays }),
-            }) }}
-            {{ forms.textField({
-                label: 'Offer price ({symbol})'|t('handoff-by-roogul', { symbol: currencySymbol }),
-                id: id ~ '-offer-price',
-                name: name ~ '[offerPrice]',
-                value: value.offerPriceInput,
-                inputmode: 'decimal',
-                placeholder: '9.00',
-                instructions: 'Optional. Used when this product is added as an upsell on another product’s offer step. Must be lower than the catalogue price.'|t('handoff-by-roogul'),
-            }) }}
-            {{ forms.elementSelectField({
-                label: 'Offer upsells'|t('handoff-by-roogul'),
-                id: id ~ '-upsells',
-                name: name ~ '[upsells]',
-                elementType: 'craft\\elements\\Entry',
-                elements: value.upsellEntries,
-                viewMode: 'list',
-                limit: null,
-                instructions: 'Products offered after Buy now, before Stripe Checkout. Each upsell needs its own offer price synced to Stripe.'|t('handoff-by-roogul'),
             }) }}
         </div>
     </details>
@@ -155,12 +207,34 @@
 </div>
 
 {% css %}
-.shop-product-field .shop-product-sale { margin-top: 16px; padding-top: 12px; border-top: 1px solid #e5e7eb; }
-.shop-product-field .shop-product-sale h3 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; }
-.shop-product-field .shop-product-advanced { margin-top: 14px; }
+.shop-product-field .shop-product-section { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--gray-200, #e5e7eb); }
+.shop-product-field .shop-product-section:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.shop-product-field .shop-product-section > h3 { margin: 0 0 12px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; }
+.shop-product-field .shop-product-subsection { margin-top: 8px; }
+.shop-product-field .shop-product-subsection > h4 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+.shop-product-field .shop-product-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+@media (max-width: 700px) {
+    .shop-product-field .shop-product-row { grid-template-columns: minmax(0, 1fr); }
+}
+.shop-product-field .shop-product-advanced { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--gray-200, #e5e7eb); }
 .shop-product-field summary { cursor: pointer; font-weight: 600; }
 .shop-product-advanced-body { padding-top: 10px; }
 .shop-product-sync { margin-top: 16px; }
 .shop-product-sync h3 { margin-bottom: 6px; }
 .shop-product-sync code { font-size: 12px; }
 {% endcss %}
+
+{% js %}
+(function () {
+    var root = document.getElementById({{ (id ~ '-field')|json_encode|raw }});
+    var kind = document.getElementById({{ (id ~ '-kind')|json_encode|raw }});
+    if (!root || !kind) return;
+    function sync() {
+        root.querySelectorAll('[data-product-kind]').forEach(function (el) {
+            el.hidden = el.getAttribute('data-product-kind') !== kind.value;
+        });
+    }
+    kind.addEventListener('change', sync);
+    sync();
+})();
+{% endjs %}

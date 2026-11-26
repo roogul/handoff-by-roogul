@@ -54,6 +54,7 @@ class SettingsController extends Controller
         $tab = (string)$this->request->getBodyParam('tab', 'stripe');
         if ($tab === 'checkout') {
             $posted['allowPromotionCodes'] = (bool)($posted['allowPromotionCodes'] ?? false);
+            $posted['cartOfferStep'] = (bool)($posted['cartOfferStep'] ?? false);
         }
         if ($tab === 'downloads') {
             $posted['resetExpiryOnResend'] = (bool)($posted['resetExpiryOnResend'] ?? false);

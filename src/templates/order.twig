@@ -18,16 +18,19 @@
                 date: order.dateCreated|date('d/m/Y'),
                 email: order.email
             }) }}</p>
-            <p class="ho-lede">{{ 'Your files and order details. This link is private to you, so keep it safe.'|t('handoff-by-roogul') }}</p>
+            {% set sessionOnly = lines|length > 0 and lines|filter(l => l.kind != 'session')|length == 0 %}
+            <p class="ho-lede">{% if sessionOnly %}{{ 'Your session details and order details. This link is private to you, so keep it safe.'|t('handoff-by-roogul') }}{% else %}{{ 'Your files and order details. This link is private to you, so keep it safe.'|t('handoff-by-roogul') }}{% endif %}</p>
             {% if order.needsReview %}
                 <p class="ho-note">{{ 'We’re confirming this order and will email you if anything else is needed.'|t('handoff-by-roogul') }}</p>
             {% endif %}
         </div>
 
         <section class="ho-section">
-            {% include 'handoff-by-roogul/_frontend/section' with { label: 'Files'|t('handoff-by-roogul') } %}
+            {% include 'handoff-by-roogul/_frontend/section' with { label: (sessionOnly ? 'Sessions' : 'Files')|t('handoff-by-roogul') } %}
             {% include 'handoff-by-roogul/_frontend/files' with { lines: lines } %}
-            <p class="ho-note">{{ 'Each file has a set number of downloads and an expiry date, shown under its name.'|t('handoff-by-roogul') }}</p>
+            {% if not sessionOnly %}
+                <p class="ho-note">{{ 'Each file has a set number of downloads and an expiry date, shown under its name.'|t('handoff-by-roogul') }}</p>
+            {% endif %}
         </section>
 
         {% if summary is defined and summary %}

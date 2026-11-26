@@ -34,11 +34,13 @@
                                 date: order.dateCreated|date('d/m/Y')
                             }) }}</p>
                             <p style="margin:0 0 12px;font-size:16px;line-height:1.6;color:#46423c;font-family:Arial,Helvetica,sans-serif;">{{ 'Hi,'|t('handoff-by-roogul') }}</p>
-                            <p style="margin:0 0 44px;font-size:16px;line-height:1.6;color:#46423c;font-family:Arial,Helvetica,sans-serif;">{{ 'You asked us to resend your order email, so here it is again. Download counts and expiry dates haven’t changed.'|t('handoff-by-roogul') }}</p>
+                            <p style="margin:0 0 44px;font-size:16px;line-height:1.6;color:#46423c;font-family:Arial,Helvetica,sans-serif;">{{ (files|length
+    ? 'You asked us to resend your order email, so here it is again. Download counts and expiry dates haven’t changed.'
+    : 'You asked us to resend your order email, so here it is again.')|t('handoff-by-roogul') }}</p>
 
-                            <p style="margin:0 0 24px;font-size:11px;line-height:1.4;letter-spacing:0.25em;text-transform:uppercase;color:#9a968f;font-family:Arial,Helvetica,sans-serif;">{{ 'Your files'|t('handoff-by-roogul') }}</p>
+                            {% if files|length %}<p style="margin:0 0 24px;font-size:11px;line-height:1.4;letter-spacing:0.25em;text-transform:uppercase;color:#9a968f;font-family:Arial,Helvetica,sans-serif;">{{ 'Your files'|t('handoff-by-roogul') }}</p>{% endif %}
 
-                            {% for file in files %}
+                            {% if files|length %}{% for file in files %}
                                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f7f6f3" style="border-collapse:separate;border-spacing:0;background-color:#f7f6f3;border-radius:12px;margin:0 0 8px;">
                                     <tr>
                                         <td style="padding:20px 24px;font-size:16px;line-height:1.4;font-weight:bold;color:#111111;font-family:Arial,Helvetica,sans-serif;">{{ file.filename }}</td>
@@ -53,7 +55,9 @@
                                         </td>
                                     </tr>
                                 </table>
-                            {% endfor %}
+                            {% endfor %}{% endif %}
+
+                            {% include 'handoff-by-roogul/_emails/_sessions' %}
 
                             <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:24px 0 12px;">
                                 <tr>

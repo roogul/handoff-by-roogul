@@ -39,11 +39,12 @@
                     reference: order.reference,
                     date: order.dateCreated|date('d/m/Y')
                 }) }}</p>
-                <p class="ho-lede">{{ 'Your order is confirmed. Download your files below. We’ve also emailed a link to this page to {email}.'|t('handoff-by-roogul', { email: order.email }) }}</p>
+                {% set sessionOnly = lines|length > 0 and lines|filter(l => l.kind != 'session')|length == 0 %}
+                <p class="ho-lede">{% if sessionOnly %}{{ 'Your order is confirmed. Your session details are below. We’ve also emailed them to {email}.'|t('handoff-by-roogul', { email: order.email }) }}{% else %}{{ 'Your order is confirmed. Download your files below. We’ve also emailed a link to this page to {email}.'|t('handoff-by-roogul', { email: order.email }) }}{% endif %}</p>
             </div>
 
             <section class="ho-section">
-                {% include 'handoff-by-roogul/_frontend/section' with { label: 'Downloads'|t('handoff-by-roogul') } %}
+                {% include 'handoff-by-roogul/_frontend/section' with { label: (sessionOnly ? 'Your sessions' : 'Downloads')|t('handoff-by-roogul') } %}
                 {% include 'handoff-by-roogul/_frontend/files' with { lines: lines } %}
             </section>
 

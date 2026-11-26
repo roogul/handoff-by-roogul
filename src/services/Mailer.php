@@ -63,12 +63,19 @@ class Mailer extends Component
         $siteName = Craft::$app->getSites()->getSiteById((int)$order->purchaseSiteId)?->name
             ?? Craft::$app->getSites()->getPrimarySite()->name;
         $template = $resend ? 'handoff-by-roogul/_emails/resend' : 'handoff-by-roogul/_emails/delivery';
-        $subject = $resend
-            ? Craft::t('handoff-by-roogul', 'Your download links ({reference})', ['reference' => $order->reference])
-            : Craft::t('handoff-by-roogul', 'Your downloads from {site} ({reference})', [
+        $sessions = (new OrderPresenter())->sessions($order);
+        // Session-only orders have no download links, so the subject should not promise any.
+        $sessionOnly = $files === [] && $sessions !== [];
+        if ($sessionOnly) {
+            $subject = Craft::t('handoff-by-roogul', 'Your session details ({reference})', ['reference' => $order->reference]);
+        } elseif ($resend) {
+            $subject = Craft::t('handoff-by-roogul', 'Your download links ({reference})', ['reference' => $order->reference]);
+        } else {
+            $subject = Craft::t('handoff-by-roogul', 'Your downloads from {site} ({reference})', [
                 'site' => $siteName,
                 'reference' => $order->reference,
             ]);
+        }
 
         $settings = Plugin::getInstance()->getSettings();
         $summary = (new OrderPresenter())->summary($order);
@@ -77,6 +84,7 @@ class Mailer extends Component
             'siteName' => $siteName,
             'orderUrl' => $orderUrl,
             'files' => $files,
+            'sessions' => $sessions,
             'total' => Money::format((int)$order->amountTotal, (string)$order->currency),
             'summary' => $summary,
             'supportEmail' => $settings->emailFromAddress,

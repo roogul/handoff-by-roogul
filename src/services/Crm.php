@@ -10,6 +10,7 @@ use roogul\handoff\crm\BrevoAdapter;
 use roogul\handoff\crm\BuyerPayload;
 use roogul\handoff\crm\CrmAdapterInterface;
 use roogul\handoff\crm\GhlAdapter;
+use roogul\handoff\domain\CrmTags;
 use roogul\handoff\elements\Order;
 use roogul\handoff\events\OrderFulfilledEvent;
 use roogul\handoff\jobs\SyncCrmJob;
@@ -53,8 +54,10 @@ class Crm extends Component
         }
 
         $titles = [];
+        $crmGhlTags = [];
         foreach (OrderLineRecord::find()->where(['orderId' => $order->id])->all() as $line) {
             $titles[] = (string)$line->titleSnapshot;
+            $crmGhlTags = CrmTags::merge($crmGhlTags, CrmTags::fromStored($line->crmGhlTags));
         }
 
         $buyer = new BuyerPayload(
@@ -65,6 +68,7 @@ class Crm extends Component
             productTitles: $titles,
             marketingOptIn: $marketingOptIn,
             stripeCustomerId: $order->stripeCustomerId,
+            crmGhlTags: $crmGhlTags,
         );
 
         foreach ($this->adapters() as $adapter) {

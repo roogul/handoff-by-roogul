@@ -17,6 +17,8 @@ class Settings extends Model
     public string $currency = 'GBP';
     public string $taxBehavior = 'inclusive';
     public bool $allowPromotionCodes = true;
+    /** Show the upsell offer step before checkout when buyers check out from the cart. */
+    public bool $cartOfferStep = true;
     public string $successTemplate = 'handoff/thanks';
     public ?string $privateVolumeUid = null;
     public int $defaultDownloadLimit = 5;
@@ -24,6 +26,8 @@ class Settings extends Model
     public string $partialRefundBehavior = 'keep';
     public bool $resetExpiryOnResend = false;
     public string $consentText = ConsentCopy::DEFAULT_TEXT;
+    /** Terms acceptance shown when a checkout contains sessions instead of downloads. */
+    public string $sessionConsentText = ConsentCopy::SESSION_TEXT;
     public int $consentTextVersion = 1;
     public ?string $emailFromName = null;
     public ?string $emailFromAddress = null;
@@ -56,6 +60,7 @@ class Settings extends Model
             [['partialRefundBehavior'], 'in', 'range' => ['keep', 'revoke']],
             [[
                 'allowPromotionCodes',
+                'cartOfferStep',
                 'resetExpiryOnResend',
                 'crmBrevoEnabled',
                 'crmGhlEnabled',
@@ -66,6 +71,8 @@ class Settings extends Model
             [['defaultDownloadLimit', 'defaultDownloadExpiryDays', 'consentTextVersion'], 'integer', 'min' => 1],
             [['successTemplate', 'consentText'], 'required'],
             [['consentText'], 'string', 'max' => 1000],
+            [['sessionConsentText'], 'required'],
+            [['sessionConsentText'], 'string', 'max' => 1000],
             [['crmMarketingConsentLabel'], 'required', 'when' => fn(self $m) => $m->crmCollectMarketingConsent],
             [['crmMarketingConsentLabel'], 'string', 'max' => 120],
             [[
@@ -167,6 +174,7 @@ class Settings extends Model
         $this->stripeSecretKey = trim($this->stripeSecretKey);
         $this->stripeWebhookSecret = trim($this->stripeWebhookSecret);
         $this->consentText = trim($this->consentText);
+        $this->sessionConsentText = trim($this->sessionConsentText);
         $this->successTemplate = trim($this->successTemplate);
         $this->emailFromName = $this->blankToNull($this->emailFromName);
         $this->emailFromAddress = $this->blankToNull($this->emailFromAddress);
