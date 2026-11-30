@@ -1,5 +1,9 @@
 # Release Notes for Handoff by ROOGUL
 
+## 1.2.1 - 2026-11-30
+
+- **Fixed delivery emails failing with MySQL error 1366 (`Incorrect string value`) on `accessTokenCipher` / `tokenCipher`.** `Secret::seal()` now base64-encodes ciphertext before storing it in `utf8mb4` `text` columns, and `Secret::open()` decodes it on read (falling back to `null` for any unreadable value so resend issues fresh links cleanly). No migration required.
+
 ## 1.2.0 - 2026-11-30
 
 - **Server-side ad conversions.** After a paid order is fulfilled, the plugin can send a `Purchase` event to the Meta Conversions API and a `purchase` event to GA4 (Measurement Protocol, which Google Ads can import as a key event). Configure it under **Settings → Ads**. Credentials are environment variables.

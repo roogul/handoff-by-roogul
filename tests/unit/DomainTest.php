@@ -14,6 +14,7 @@ use roogul\handoff\domain\Reference;
 use roogul\handoff\domain\RefundPolicy;
 use roogul\handoff\domain\ResendResponse;
 use roogul\handoff\domain\SaleSchedule;
+use roogul\handoff\domain\Secret;
 use roogul\handoff\domain\ThanksGate;
 use roogul\handoff\domain\Token;
 use DateTimeImmutable;
@@ -51,6 +52,23 @@ final class DomainTest extends TestCase
         self::assertNull(ThanksGate::orderId($gate, 'wrong-key'));
         self::assertNull(ThanksGate::orderId('not-a-gate', $key));
         self::assertNull(ThanksGate::orderId(ThanksGate::issue(42, -10, $key), $key));
+    }
+
+    public function testSecretSealsAsBase64TextAndOpensSafely(): void
+    {
+        $key = 'unit-test-security-key';
+        $token = Token::generate();
+        $sealed = Secret::seal($token, $key);
+
+        // Must be pure ASCII base64 so MySQL utf8mb4 strict-mode text columns accept it.
+        self::assertMatchesRegularExpression('/^[A-Za-z0-9+\/=]+$/', $sealed);
+        self::assertNotSame($token, $sealed);
+        self::assertSame($token, Secret::open($sealed, $key));
+        self::assertNull(Secret::open($sealed, 'wrong-key'));
+        self::assertNull(Secret::open("\x95@|\xFA\xBCi", $key));
+        self::assertNull(Secret::open('not!valid!base64', $key));
+        self::assertNull(Secret::open('', $key));
+        self::assertNull(Secret::open(null, $key));
     }
 
     public function testReferenceShape(): void
