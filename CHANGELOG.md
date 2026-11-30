@@ -1,5 +1,10 @@
 # Release Notes for Handoff by ROOGUL
 
+## 1.2.3 - 2026-11-30
+
+- **Configurable storefront path.** Under **Settings → Checkout**, admins can change the URL prefix for the cart, offer, thanks, resend, order and download pages from `handoff` to something like `shop` or `ecom`. The setting is validated: one word of letters, numbers and hyphens, up to 32 characters, not a reserved Craft or web-server segment, and not the same as an entry section's URL prefix. The plugin's site URL rules and every link it generates (Stripe return URLs, emails, order page, download links) use the new path. Twig templates can use `craft.handoff.url('resend')`. Template names such as `handoff/offer` are unchanged, so template overrides keep working.
+- **Changing the path affects existing links.** Pages and emails already sent under the old path stop resolving once the path is changed. The plugin doesn't add redirects. Update any CDN or Blitz exclusions to match the new path. The default stays `handoff`, so nothing changes until an admin edits the setting.
+
 ## 1.2.2 - 2026-11-30
 
 - **Configurable order numbers.** Under **Settings → Checkout**, admins can now set a custom order number prefix (or leave it blank) and choose between **Random** (default, e.g. `RGL-7K3F9Q`) and **Incrementing** (e.g. `JP-0001`) with a configurable starting number and zero-padding. Incrementing numbers use a locked database sequence (`shop_order_sequences`) and widen `shop_orders.reference` to 32 characters. **Run migrations after updating.** Existing orders are unchanged.

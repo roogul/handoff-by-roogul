@@ -7,7 +7,6 @@ namespace roogul\handoff\services;
 use Craft;
 use craft\base\Component;
 use craft\elements\Entry;
-use craft\helpers\UrlHelper;
 use roogul\handoff\domain\ConsentCopy;
 use roogul\handoff\domain\ProductKind;
 use roogul\handoff\errors\NotPurchasableException;
@@ -37,7 +36,7 @@ class Checkout extends Component
 
             return [
                 'type' => 'offer',
-                'url' => UrlHelper::siteUrl('handoff/offer', $params),
+                'url' => Plugin::getInstance()->storefrontUrl('offer', $params),
             ];
         }
 
@@ -66,7 +65,7 @@ class Checkout extends Component
 
             return [
                 'type' => 'offer',
-                'url' => UrlHelper::siteUrl('handoff/offer', $params),
+                'url' => Plugin::getInstance()->storefrontUrl('offer', $params),
             ];
         }
 
@@ -110,7 +109,7 @@ class Checkout extends Component
             $entries,
             $upsells,
             $marketingOptIn,
-            UrlHelper::siteUrl('handoff/cart'),
+            Plugin::getInstance()->storefrontUrl('cart'),
         );
     }
 
@@ -182,7 +181,7 @@ class Checkout extends Component
             $consentText = $version ? (string)$version->text : $settings->consentText;
         }
 
-        $success = UrlHelper::siteUrl('handoff/thanks');
+        $success = Plugin::getInstance()->storefrontUrl('thanks');
         $success .= (str_contains($success, '?') ? '&' : '?') . 'session_id={CHECKOUT_SESSION_ID}';
 
         // Only honour opt-in when the client chose to collect it (unticked = false).
@@ -240,13 +239,13 @@ class Checkout extends Component
         if ($entryIds === []) {
             throw new NotPurchasableException(
                 Craft::t('handoff-by-roogul', 'Your cart is empty.'),
-                UrlHelper::siteUrl('handoff/cart'),
+                Plugin::getInstance()->storefrontUrl('cart'),
             );
         }
 
         $entries = [];
         foreach ($entryIds as $id) {
-            $entries[] = $this->requirePurchasableEntry((int)$id, UrlHelper::siteUrl('handoff/cart'));
+            $entries[] = $this->requirePurchasableEntry((int)$id, Plugin::getInstance()->storefrontUrl('cart'));
         }
 
         return $entries;

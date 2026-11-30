@@ -19,7 +19,7 @@
                 {% include 'handoff-by-roogul/_frontend/section' with { label: 'Sent'|t('handoff-by-roogul') } %}
                 <p class="ho-heading">{{ 'Check your inbox'|t('handoff-by-roogul') }}</p>
                 <p class="ho-lede">{{ notice }}</p>
-                <a class="ho-link" href="{{ siteUrl('handoff/resend') }}">{{ 'Try a different email'|t('handoff-by-roogul') }}</a>
+                <a class="ho-link" href="{{ craft.handoff.url('resend') }}">{{ 'Try a different email'|t('handoff-by-roogul') }}</a>
             </section>
         {% else %}
             <p class="ho-lede">{{ 'Enter the email you used at checkout and we’ll send your order email again. Add your order number if you have it.'|t('handoff-by-roogul') }}</p>
@@ -29,7 +29,7 @@
                 <form class="ho-form" method="post">
                     {{ csrfInput() }}
                     {{ actionInput('handoff-by-roogul/orders/resend') }}
-                    {{ redirectInput(siteUrl('handoff/resend')) }}
+                    {{ redirectInput(craft.handoff.url('resend')) }}
 
                     <div class="ho-field{% if error %} is-error{% endif %}">
                         <label class="ho-field__label" for="email">{{ 'Email address'|t('handoff-by-roogul') }}</label>

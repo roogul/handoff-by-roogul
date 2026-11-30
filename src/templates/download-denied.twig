@@ -19,8 +19,8 @@
 {% set store = siteName ?? 'store'|t('handoff-by-roogul') %}
 {% set contactLabel = 'Contact {store}'|t('handoff-by-roogul', { store: store }) %}
 {% set resendLabel = 'Resend my order email'|t('handoff-by-roogul') %}
-{% set contactHref = supportEmail is defined and supportEmail ? 'mailto:' ~ supportEmail : siteUrl('handoff/resend') %}
-{% set resendHref = siteUrl('handoff/resend') %}
+{% set contactHref = supportEmail is defined and supportEmail ? 'mailto:' ~ supportEmail : craft.handoff.url('resend') %}
+{% set resendHref = craft.handoff.url('resend') %}
 <div class="ho-shell">
     {% include 'handoff-by-roogul/_frontend/header' with { pageTitle: 'Download'|t('handoff-by-roogul') } %}
 

@@ -92,7 +92,7 @@ class OrdersController extends Controller
                 : [],
             'summary' => $order instanceof Order ? $presenter->summary($order) : null,
             'statusUrl' => \craft\helpers\UrlHelper::actionUrl('handoff-by-roogul/orders/status', ['session_id' => $sessionId]),
-            'resendUrl' => \craft\helpers\UrlHelper::siteUrl('handoff/resend'),
+            'resendUrl' => Plugin::getInstance()->storefrontUrl('resend'),
             'siteName' => Craft::$app->getSites()->getCurrentSite()->name,
         ]);
     }
@@ -130,7 +130,7 @@ class OrdersController extends Controller
             'summary' => $presenter->summary($order),
             'token' => $token,
             'siteName' => Craft::$app->getSites()->getCurrentSite()->name,
-            'resendUrl' => \craft\helpers\UrlHelper::siteUrl('handoff/resend'),
+            'resendUrl' => Plugin::getInstance()->storefrontUrl('resend'),
         ]);
     }
 

@@ -157,7 +157,7 @@ Or post your own form (offer-aware start):
 
 Fulfilment happens only in the webhook. `/handoff/thanks?session_id=…` never creates an order. If the webhook has not arrived, the page polls for about 30 seconds and then tells the buyer the links are coming by email.
 
-Override these site templates when you want them in your own layout:
+Override these site templates when you want them in your own layout. The routes below use the default storefront path `handoff`. To change it, set **Settings → Checkout → Storefront path** (for example `shop` or `ecom`). That changes every storefront URL. Template names do not change, so overrides keep working. In Twig, use `craft.handoff.url('resend')` (or any other page name) rather than hardcoding `/handoff/…`.
 
 | Template | Route |
 |---|---|
@@ -181,7 +181,7 @@ Grants store only SHA-256 hashes. The raw token exists in the email, the URL, an
 
 Default limit is 5 downloads and 30 days, snapshotted onto the grant. A full refund or a dispute revokes them. A partial refund keeps them unless **Partial refunds** is set to revoke.
 
-Exclude these paths from Blitz and any CDN cache:
+Exclude these paths from Blitz and any CDN cache (replace `handoff` with your storefront path if you changed it):
 
 ```
 /handoff/cart

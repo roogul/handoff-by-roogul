@@ -6,7 +6,6 @@ namespace roogul\handoff\controllers;
 
 use Craft;
 use craft\elements\Entry;
-use craft\helpers\UrlHelper;
 use craft\web\Controller;
 use roogul\handoff\errors\NotPurchasableException;
 use roogul\handoff\Plugin;
@@ -74,7 +73,7 @@ class OfferController extends Controller
      */
     private function cartOffer(bool $marketingOptIn): Response
     {
-        $cartUrl = UrlHelper::siteUrl('handoff/cart');
+        $cartUrl = Plugin::getInstance()->storefrontUrl('cart');
         $cart = Plugin::getInstance()->cart;
         $sync = $cart->sync();
         if ($sync['items'] === []) {

@@ -16,7 +16,7 @@
             <div class="ho-section ho-section--tight">
                 <p class="ho-heading">{{ 'We couldn’t find that checkout.'|t('handoff-by-roogul') }}</p>
                 <p class="ho-lede">{{ 'Open the link from your email, or send yourself a fresh one.'|t('handoff-by-roogul') }}</p>
-                <a class="ho-link ho-link--accent" href="{{ resendUrl ?? siteUrl('handoff/resend') }}">{{ 'Resend my order email'|t('handoff-by-roogul') }}</a>
+                <a class="ho-link ho-link--accent" href="{{ resendUrl ?? craft.handoff.url('resend') }}">{{ 'Resend my order email'|t('handoff-by-roogul') }}</a>
             </div>
         {% elseif state == 'pending' %}
             <div class="ho-section ho-section--tight">
@@ -64,7 +64,7 @@
             <section class="ho-section ho-section--tight">
                 {% include 'handoff-by-roogul/_frontend/section' with { label: 'Help'|t('handoff-by-roogul') } %}
                 <p class="ho-lede">{{ 'Need this page later? We can resend your order email any time.'|t('handoff-by-roogul') }}</p>
-                <a class="ho-link ho-link--accent" href="{{ resendUrl ?? siteUrl('handoff/resend') }}">{{ 'Resend my order email'|t('handoff-by-roogul') }}</a>
+                <a class="ho-link ho-link--accent" href="{{ resendUrl ?? craft.handoff.url('resend') }}">{{ 'Resend my order email'|t('handoff-by-roogul') }}</a>
                 {% if supportEmail is defined and supportEmail %}
                     <p class="ho-note">{{ 'Questions about your order? Contact {email}.'|t('handoff-by-roogul', { email: supportEmail }) }}</p>
                 {% endif %}

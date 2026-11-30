@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace roogul\handoff\controllers;
 
 use Craft;
-use craft\helpers\UrlHelper;
 use craft\web\Controller;
 use roogul\handoff\domain\CartRules;
 use roogul\handoff\domain\RateLimit;
@@ -30,7 +29,7 @@ class CartController extends Controller
             'total' => $totals['total'],
             'collectMarketingConsent' => (bool)$settings->crmCollectMarketingConsent,
             'marketingConsentLabel' => (string)$settings->crmMarketingConsentLabel,
-            'cartUrl' => UrlHelper::siteUrl('handoff/cart'),
+            'cartUrl' => Plugin::getInstance()->storefrontUrl('cart'),
             'maxItems' => CartRules::MAX_ITEMS,
             'siteName' => Craft::$app->getSites()->getCurrentSite()->name,
         ]);
@@ -56,7 +55,7 @@ class CartController extends Controller
                 $session->setError(Craft::t('handoff-by-roogul', 'This product isn’t available.'));
         }
 
-        return $this->redirect($this->request->getReferrer() ?: UrlHelper::siteUrl('handoff/cart'), 303);
+        return $this->redirect($this->request->getReferrer() ?: Plugin::getInstance()->storefrontUrl('cart'), 303);
     }
 
     public function actionRemove(): Response
@@ -65,7 +64,7 @@ class CartController extends Controller
         $entryId = (int)$this->request->getRequiredBodyParam('entryId');
         Plugin::getInstance()->cart->remove($entryId);
 
-        return $this->redirect(UrlHelper::siteUrl('handoff/cart'), 303);
+        return $this->redirect(Plugin::getInstance()->storefrontUrl('cart'), 303);
     }
 
     /**
@@ -74,7 +73,7 @@ class CartController extends Controller
     public function actionCheckout(): Response
     {
         $this->requirePostRequest();
-        $cartUrl = UrlHelper::siteUrl('handoff/cart');
+        $cartUrl = Plugin::getInstance()->storefrontUrl('cart');
         if (!RateLimit::allowClient('checkout', 20, 3600)) {
             Craft::$app->getSession()->setError(Craft::t(
                 'handoff-by-roogul',
@@ -116,7 +115,7 @@ class CartController extends Controller
     public function actionCreate(): Response
     {
         $this->requirePostRequest();
-        $cartUrl = UrlHelper::siteUrl('handoff/cart');
+        $cartUrl = Plugin::getInstance()->storefrontUrl('cart');
         if (!RateLimit::allowClient('checkout', 20, 3600)) {
             Craft::$app->getSession()->setError(Craft::t(
                 'handoff-by-roogul',

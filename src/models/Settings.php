@@ -10,6 +10,7 @@ use craft\helpers\App;
 use craft\models\Volume;
 use roogul\handoff\domain\ConsentCopy;
 use roogul\handoff\domain\Reference;
+use roogul\handoff\domain\StorefrontRoutes;
 
 class Settings extends Model
 {
@@ -28,6 +29,8 @@ class Settings extends Model
     public int $orderReferenceStart = 1;
     /** Minimum digits for incrementing order numbers (zero-padded). */
     public int $orderReferencePadLength = Reference::DEFAULT_PAD_LENGTH;
+    /** URL prefix for storefront pages: cart, offer, thanks, resend, orders and downloads. */
+    public string $storefrontRoutePrefix = StorefrontRoutes::DEFAULT_PREFIX;
     public string $successTemplate = 'handoff/thanks';
     public ?string $privateVolumeUid = null;
     public int $defaultDownloadLimit = 5;
@@ -99,6 +102,7 @@ class Settings extends Model
                 'adsGa4Enabled',
             ], 'boolean'],
             [['defaultDownloadLimit', 'defaultDownloadExpiryDays', 'consentTextVersion'], 'integer', 'min' => 1],
+            [['storefrontRoutePrefix'], 'validateStorefrontRoutePrefix'],
             [['orderReferenceFormat'], 'in', 'range' => [Reference::FORMAT_RANDOM, Reference::FORMAT_INCREMENTING]],
             [['orderReferencePrefix'], 'string', 'max' => Reference::MAX_PREFIX_LENGTH],
             [
@@ -157,6 +161,28 @@ class Settings extends Model
             [['crmGhlLocationId'], 'required', 'when' => fn(self $m) => $m->crmGhlEnabled, 'message' => 'A GoHighLevel location ID is required when GHL is enabled.'],
             [['crmGhlPipelineId'], 'required', 'when' => fn(self $m) => $m->crmGhlEnabled && $m->crmGhlCreateOpportunity, 'message' => 'A pipeline ID is required when opportunities are enabled.'],
         ];
+    }
+
+    public function validateStorefrontRoutePrefix(string $attribute): void
+    {
+        $prefix = StorefrontRoutes::normalise((string)$this->$attribute);
+        $problem = StorefrontRoutes::problem($prefix);
+        if ($problem !== null) {
+            $this->addError($attribute, StorefrontRoutes::message($problem, $prefix));
+            return;
+        }
+
+        // Don't let the storefront shadow an entry section such as /shop/{slug}.
+        $uriFormats = [];
+        foreach (Craft::$app->getEntries()->getAllSections() as $section) {
+            // The URI format is per site, so check every site's setting for this section.
+            foreach ($section->getSiteSettings() as $siteSettings) {
+                $uriFormats[] = $siteSettings->uriFormat;
+            }
+        }
+        if (StorefrontRoutes::collidesWithUriFormats($prefix, $uriFormats)) {
+            $this->addError($attribute, Craft::t('handoff-by-roogul', '“{prefix}” is already used by an entry section. Choose another path.', ['prefix' => $prefix]));
+        }
     }
 
     public function validateEnvReference(string $attribute): void
@@ -236,6 +262,7 @@ class Settings extends Model
         $this->sessionConsentText = trim($this->sessionConsentText);
         $this->successTemplate = trim($this->successTemplate);
         $this->orderReferencePrefix = Reference::normalisePrefix($this->orderReferencePrefix);
+        $this->storefrontRoutePrefix = StorefrontRoutes::normalise($this->storefrontRoutePrefix);
         $this->emailFromName = $this->blankToNull($this->emailFromName);
         $this->emailFromAddress = $this->blankToNull($this->emailFromAddress);
         $this->privateVolumeUid = $this->blankToNull($this->privateVolumeUid);

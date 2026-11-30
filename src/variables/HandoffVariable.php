@@ -195,6 +195,16 @@ class HandoffVariable
     }
 
     /**
+     * Storefront page URL under the configured prefix, for example craft.handoff.url('resend').
+     *
+     * @param array<string, scalar> $query
+     */
+    public function url(string $path = '', array $query = []): string
+    {
+        return Plugin::getInstance()->storefrontUrl($path, $query);
+    }
+
+    /**
      * Minor-unit amount this entry is offered at as an upsell: the Offer price if set, otherwise the
      * regular or sale price in effect. Null when the entry has no product.
      */

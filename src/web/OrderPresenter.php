@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace roogul\handoff\web;
 
 use craft\elements\Asset;
-use craft\helpers\UrlHelper;
 use DateTimeImmutable;
 use roogul\handoff\domain\DownloadPolicy;
 use roogul\handoff\domain\Entitlement;
@@ -151,10 +150,10 @@ final class OrderPresenter
             return null;
         }
         if ($auth === 'thanks' || $auth === 'session') {
-            return UrlHelper::siteUrl('handoff/thanks/download/' . rawurlencode($secret) . '/' . $grantId);
+            return Plugin::getInstance()->storefrontUrl('thanks/download/' . rawurlencode($secret) . '/' . $grantId);
         }
         if ($auth === 'access') {
-            return UrlHelper::siteUrl('handoff/orders/' . rawurlencode($secret) . '/download/' . $grantId);
+            return Plugin::getInstance()->storefrontUrl('orders/' . rawurlencode($secret) . '/download/' . $grantId);
         }
 
         return null;

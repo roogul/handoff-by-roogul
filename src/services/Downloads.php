@@ -9,7 +9,6 @@ use craft\base\Component;
 use craft\base\FsInterface;
 use craft\elements\Asset;
 use craft\helpers\Db;
-use craft\helpers\UrlHelper;
 use DateInterval;
 use DateTime;
 use DateTimeImmutable;
@@ -128,7 +127,7 @@ class Downloads extends Component
                 'grantId' => (int)$grant['id'],
                 'token' => $token,
                 'filename' => $asset?->getFilename() ?: 'Download',
-                'url' => UrlHelper::siteUrl('handoff/download/' . $token),
+                'url' => Plugin::getInstance()->storefrontUrl('download/' . $token),
                 'expiresAt' => (string)($update['expiresAt'] ?? $grant['expiresAt']),
                 'limit' => (int)$grant['downloadLimit'],
             ];
@@ -136,7 +135,7 @@ class Downloads extends Component
 
         return [
             'accessToken' => $accessToken,
-            'orderUrl' => UrlHelper::siteUrl('handoff/orders/' . $accessToken),
+            'orderUrl' => Plugin::getInstance()->storefrontUrl('orders/' . $accessToken),
             'files' => $files,
         ];
     }
@@ -209,7 +208,7 @@ class Downloads extends Component
                 'grantId' => (int)$grant['id'],
                 'token' => $token,
                 'filename' => $asset?->getFilename() ?: 'Download',
-                'url' => UrlHelper::siteUrl('handoff/download/' . $token),
+                'url' => Plugin::getInstance()->storefrontUrl('download/' . $token),
                 'expiresAt' => $expiresAt,
                 'limit' => (int)$grant['downloadLimit'],
             ];
@@ -217,7 +216,7 @@ class Downloads extends Component
 
         return [
             'accessToken' => $accessToken,
-            'orderUrl' => UrlHelper::siteUrl('handoff/orders/' . $accessToken),
+            'orderUrl' => Plugin::getInstance()->storefrontUrl('orders/' . $accessToken),
             'files' => $files,
         ];
     }

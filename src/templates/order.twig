@@ -49,7 +49,7 @@
         <section class="ho-section ho-section--tight">
             {% include 'handoff-by-roogul/_frontend/section' with { label: 'Resend'|t('handoff-by-roogul') } %}
             <p class="ho-lede">{{ 'Lost the email? We’ll send it again to the address on your order. Download counts and expiry dates stay the same.'|t('handoff-by-roogul') }}</p>
-            <a class="ho-link ho-link--accent" href="{{ resendUrl ?? siteUrl('handoff/resend') }}">{{ 'Resend my order email'|t('handoff-by-roogul') }}</a>
+            <a class="ho-link ho-link--accent" href="{{ resendUrl ?? craft.handoff.url('resend') }}">{{ 'Resend my order email'|t('handoff-by-roogul') }}</a>
         </section>
     </div>
 

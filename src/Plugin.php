@@ -25,6 +25,7 @@ use craft\web\Response;
 use craft\web\View;
 use roogul\handoff\elements\Order;
 use roogul\handoff\fields\DigitalProductField;
+use roogul\handoff\domain\StorefrontRoutes;
 use roogul\handoff\models\Settings;
 use roogul\handoff\records\ConsentVersionRecord;
 use roogul\handoff\services\Ads;
@@ -105,14 +106,15 @@ class Plugin extends BasePlugin
             $event->rules['handoff-by-roogul/settings/<tab:[a-z]+>'] = 'handoff-by-roogul/settings/edit';
         });
         Event::on(UrlManager::class, UrlManager::EVENT_REGISTER_SITE_URL_RULES, function(RegisterUrlRulesEvent $event) {
-            $event->rules['handoff/thanks'] = 'handoff-by-roogul/orders/thanks';
-            $event->rules['handoff/offer'] = 'handoff-by-roogul/offer/index';
-            $event->rules['handoff/cart'] = 'handoff-by-roogul/cart/index';
-            $event->rules['handoff/resend'] = 'handoff-by-roogul/orders/resend-form';
-            $event->rules['handoff/thanks/download/<gate:[A-Za-z0-9_-]+>/<grantId:\d+>'] = 'handoff-by-roogul/downloads/thanks';
-            $event->rules['handoff/orders/<token:[A-Za-z0-9_-]+>'] = 'handoff-by-roogul/orders/view';
-            $event->rules['handoff/orders/<token:[A-Za-z0-9_-]+>/download/<grantId:\d+>'] = 'handoff-by-roogul/downloads/order';
-            $event->rules['handoff/download/<token:[A-Za-z0-9_-]+>'] = 'handoff-by-roogul/downloads/token';
+            $prefix = $this->storefrontPrefix();
+            $event->rules[$prefix . '/thanks'] = 'handoff-by-roogul/orders/thanks';
+            $event->rules[$prefix . '/offer'] = 'handoff-by-roogul/offer/index';
+            $event->rules[$prefix . '/cart'] = 'handoff-by-roogul/cart/index';
+            $event->rules[$prefix . '/resend'] = 'handoff-by-roogul/orders/resend-form';
+            $event->rules[$prefix . '/thanks/download/<gate:[A-Za-z0-9_-]+>/<grantId:\d+>'] = 'handoff-by-roogul/downloads/thanks';
+            $event->rules[$prefix . '/orders/<token:[A-Za-z0-9_-]+>'] = 'handoff-by-roogul/orders/view';
+            $event->rules[$prefix . '/orders/<token:[A-Za-z0-9_-]+>/download/<grantId:\d+>'] = 'handoff-by-roogul/downloads/order';
+            $event->rules[$prefix . '/download/<token:[A-Za-z0-9_-]+>'] = 'handoff-by-roogul/downloads/token';
             $event->rules['handoff-by-roogul/webhook'] = 'handoff-by-roogul/webhook/handle';
         });
         Event::on(CraftVariable::class, CraftVariable::EVENT_INIT, function(Event $event) {
@@ -160,6 +162,28 @@ class Plugin extends BasePlugin
         Craft::$app->onInit(function() {
             $this->handleSetupSignals();
         });
+    }
+
+    /** The URL prefix for storefront pages, for example "handoff" or "shop". */
+    public function storefrontPrefix(): string
+    {
+        $prefix = StorefrontRoutes::normalise((string)$this->getSettings()->storefrontRoutePrefix);
+
+        return $prefix !== '' ? $prefix : StorefrontRoutes::DEFAULT_PREFIX;
+    }
+
+    /**
+     * Absolute URL for a storefront page. $path is relative to the prefix, for example 'cart'
+     * or 'orders/abc123'. An empty path returns the prefix itself.
+     *
+     * @param array<string, scalar> $query
+     */
+    public function storefrontUrl(string $path = '', array $query = []): string
+    {
+        $path = ltrim($path, '/');
+        $full = $path === '' ? $this->storefrontPrefix() : $this->storefrontPrefix() . '/' . $path;
+
+        return UrlHelper::siteUrl($full, $query !== [] ? $query : null);
     }
 
     /** @param array<string, mixed> $variables */

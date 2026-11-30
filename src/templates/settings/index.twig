@@ -149,13 +149,24 @@
             instructions: 'When buyers check out from the cart, show upsells from the items in the cart first. Turn off to go straight to Stripe Checkout. Buy now always follows its own product’s upsells.'|t('handoff-by-roogul'),
         }) }}
         {{ forms.textField({
+            label: 'Storefront path'|t('handoff-by-roogul'),
+            id: 'storefrontRoutePrefix',
+            name: 'settings[storefrontRoutePrefix]',
+            value: settings.storefrontRoutePrefix,
+            placeholder: 'handoff',
+            required: true,
+            maxlength: 32,
+            errors: settings.getErrors('storefrontRoutePrefix'),
+            instructions: 'The first part of the cart, offer, thanks, resend and download URLs, for example shop or ecom. One word, letters, numbers and hyphens. Changes apply as soon as you save.'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.textField({
             label: 'Success template'|t('handoff-by-roogul'),
             id: 'successTemplate',
             name: 'settings[successTemplate]',
             value: settings.successTemplate,
             required: true,
             errors: settings.getErrors('successTemplate'),
-            instructions: 'Site template for /handoff/thanks. Falls back to the plugin template when this file is missing.'|t('handoff-by-roogul'),
+            instructions: 'Site template for the thanks page. Falls back to the plugin template when this file is missing.'|t('handoff-by-roogul'),
         }) }}
 
         <hr>
