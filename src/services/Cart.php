@@ -44,22 +44,13 @@ class Cart extends Component
     }
 
     /**
-     * @return 'added'|'present'|'full'|'invalid'|'unavailable'|'mixed'
+     * @return 'added'|'present'|'full'|'invalid'|'unavailable'
      */
     public function add(int $entryId): string
     {
         $entry = $this->findLive($entryId);
         if ($entry === null || !Plugin::getInstance()->products->isPurchasable($entry)) {
             return 'unavailable';
-        }
-
-        // Sessions and downloads are checked out separately, so one cart holds only one kind.
-        $kind = Plugin::getInstance()->products->value($entry)?->kind ?? ProductKind::DOWNLOAD;
-        foreach ($this->ids() as $id) {
-            $other = $this->findLive($id);
-            if ($other !== null && Plugin::getInstance()->products->value($other)?->kind !== $kind) {
-                return 'mixed';
-            }
         }
 
         $result = CartRules::add($this->ids(), $entryId);

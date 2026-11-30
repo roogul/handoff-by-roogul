@@ -21,6 +21,8 @@ use craft\db\ActiveRecord;
  * @property string|null $consentAcceptedAt
  * @property string|null $consentText
  * @property bool $marketingOptIn
+ * @property bool $adConsent
+ * @property string|null $adConsentAt
  * @property string $accessTokenHash
  * @property string|null $accessTokenCipher
  * @property int $purchaseSiteId

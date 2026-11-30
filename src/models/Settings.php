@@ -49,6 +49,25 @@ class Settings extends Model
     public bool $crmRequireMarketingConsent = true;
     public string $crmMarketingConsentLabel = 'Email me about related products';
 
+    /** Meta Conversions API. Sent only for buyers whose consent cookie grants the marketing category. */
+    public bool $adsMetaEnabled = false;
+    public string $adsMetaPixelId = '';
+    public string $adsMetaAccessToken = '$META_CAPI_ACCESS_TOKEN';
+    /** Meta Events Manager "Test events" code. Leave blank in production. */
+    public string $adsMetaTestEventCode = '';
+
+    /** GA4 Measurement Protocol. Google Ads receives the conversion through GA4 key events. */
+    public bool $adsGa4Enabled = false;
+    public string $adsGa4MeasurementId = '';
+    public string $adsGa4ApiSecret = '$GA4_API_SECRET';
+    /** 'eu' sends to Google's EU collection endpoint, 'global' to the default one. */
+    public string $adsGa4Region = 'eu';
+
+    /** Consent cookie to read. Blank follows Consent by ROOGUL when it is installed, otherwise "consent". */
+    public string $adsConsentCookieName = '';
+    /** Consent category that must be granted before anything is sent. */
+    public string $adsConsentCategory = 'marketing';
+
     public function rules(): array
     {
         return [
@@ -67,6 +86,8 @@ class Settings extends Model
                 'crmGhlCreateOpportunity',
                 'crmCollectMarketingConsent',
                 'crmRequireMarketingConsent',
+                'adsMetaEnabled',
+                'adsGa4Enabled',
             ], 'boolean'],
             [['defaultDownloadLimit', 'defaultDownloadExpiryDays', 'consentTextVersion'], 'integer', 'min' => 1],
             [['successTemplate', 'consentText'], 'required'],
@@ -88,7 +109,26 @@ class Settings extends Model
                 'crmGhlPipelineId',
                 'crmGhlPipelineStageId',
                 'crmMarketingConsentLabel',
+                'adsMetaPixelId',
+                'adsMetaAccessToken',
+                'adsMetaTestEventCode',
+                'adsGa4MeasurementId',
+                'adsGa4ApiSecret',
+                'adsGa4Region',
+                'adsConsentCookieName',
+                'adsConsentCategory',
             ], 'string'],
+            [['adsMetaPixelId'], 'required', 'when' => fn(self $m) => $m->adsMetaEnabled, 'message' => 'A Meta Pixel ID is required when Meta is enabled.'],
+            [['adsMetaPixelId'], 'match', 'pattern' => '/^\d{5,20}$/', 'skipOnEmpty' => true, 'message' => 'The Pixel ID is the numeric ID from Meta Events Manager.'],
+            [['adsMetaAccessToken'], 'validateOptionalEnvReference', 'when' => fn(self $m) => $m->adsMetaEnabled],
+            [['adsMetaTestEventCode'], 'match', 'pattern' => '/^[A-Za-z0-9_-]{1,32}$/', 'skipOnEmpty' => true, 'message' => 'Use the test code from Events Manager, for example TEST12345.'],
+            [['adsGa4MeasurementId'], 'required', 'when' => fn(self $m) => $m->adsGa4Enabled, 'message' => 'A GA4 measurement ID is required when GA4 is enabled.'],
+            [['adsGa4MeasurementId'], 'match', 'pattern' => '/^G-[A-Z0-9]{4,20}$/', 'skipOnEmpty' => true, 'message' => 'Use the measurement ID from your GA4 web stream, for example G-ABC123XYZ.'],
+            [['adsGa4ApiSecret'], 'validateOptionalEnvReference', 'when' => fn(self $m) => $m->adsGa4Enabled],
+            [['adsGa4Region'], 'in', 'range' => ['eu', 'global']],
+            [['adsConsentCookieName'], 'match', 'pattern' => '/^[A-Za-z0-9_-]+$/', 'skipOnEmpty' => true, 'message' => 'Cookie names can use letters, numbers, - and _.'],
+            [['adsConsentCategory'], 'required'],
+            [['adsConsentCategory'], 'match', 'pattern' => '/^[a-z][a-z0-9_-]*$/', 'message' => 'Use the category handle from Consent by ROOGUL, for example marketing.'],
             [['emailFromAddress'], 'email', 'skipOnEmpty' => true],
             [['privateVolumeUid'], 'validatePrivateVolume'],
             [['adminAlertRecipients'], 'validateRecipients'],
@@ -190,6 +230,16 @@ class Settings extends Model
         if ($this->crmMarketingConsentLabel === '') {
             $this->crmMarketingConsentLabel = 'Email me about related products';
         }
+        $this->adsMetaPixelId = trim($this->adsMetaPixelId);
+        $this->adsMetaAccessToken = trim($this->adsMetaAccessToken);
+        $this->adsMetaTestEventCode = trim($this->adsMetaTestEventCode);
+        $this->adsGa4MeasurementId = strtoupper(trim($this->adsGa4MeasurementId));
+        $this->adsGa4ApiSecret = trim($this->adsGa4ApiSecret);
+        $this->adsConsentCookieName = trim($this->adsConsentCookieName);
+        $this->adsConsentCategory = strtolower(trim($this->adsConsentCategory));
+        if ($this->adsConsentCategory === '') {
+            $this->adsConsentCategory = 'marketing';
+        }
 
         return parent::beforeValidate();
     }
@@ -212,6 +262,16 @@ class Settings extends Model
     public function parsedCrmGhlAccessToken(): ?string
     {
         return $this->parsedEnv($this->crmGhlAccessToken);
+    }
+
+    public function parsedAdsMetaAccessToken(): ?string
+    {
+        return $this->parsedEnv($this->adsMetaAccessToken);
+    }
+
+    public function parsedAdsGa4ApiSecret(): ?string
+    {
+        return $this->parsedEnv($this->adsGa4ApiSecret);
     }
 
     public function keyMode(): string

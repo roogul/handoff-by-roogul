@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace roogul\handoff\tests\unit;
 
 use PHPUnit\Framework\TestCase;
+use roogul\handoff\domain\ConsentCopy;
 use roogul\handoff\domain\ProductKind;
 
 final class ProductKindTest extends TestCase
@@ -29,5 +30,25 @@ final class ProductKindTest extends TestCase
         self::assertTrue(ProductKind::singleKind(['download', 'download']));
         self::assertTrue(ProductKind::singleKind(['session']));
         self::assertFalse(ProductKind::singleKind(['download', 'session']));
+    }
+
+    public function testMixedConsentCombinesDownloadAndSessionTerms(): void
+    {
+        self::assertSame(
+            'Download terms. Session terms.',
+            ConsentCopy::combine('Download terms.', 'Session terms.'),
+        );
+        self::assertSame(
+            'Same terms.',
+            ConsentCopy::combine('Same terms.', 'Same terms.'),
+        );
+        self::assertSame(
+            'Session terms.',
+            ConsentCopy::combine('', 'Session terms.'),
+        );
+        self::assertSame(
+            'Download terms.',
+            ConsentCopy::combine('Download terms.', ''),
+        );
     }
 }

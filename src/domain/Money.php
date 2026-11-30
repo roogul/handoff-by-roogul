@@ -52,6 +52,12 @@ final class Money
         return $negative ? -$minor : $minor;
     }
 
+    /** Minor units as a major-unit number for ad platforms, for example 1299 GBP becomes 12.99. */
+    public static function toMajor(int $minor, string $currency): float
+    {
+        return self::exponent($currency) === 0 ? (float)$minor : round($minor / 100, 2);
+    }
+
     public static function format(int $minor, string $currency): string
     {
         $exponent = self::exponent($currency);

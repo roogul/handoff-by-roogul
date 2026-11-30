@@ -31,6 +31,9 @@ class Order extends Element
     public DateTime|string|null $consentAcceptedAt = null;
     public ?string $consentText = null;
     public bool $marketingOptIn = false;
+    /** The buyer's consent cookie granted marketing when checkout started. Gates ad conversions. */
+    public bool $adConsent = false;
+    public DateTime|string|null $adConsentAt = null;
     public ?string $accessTokenHash = null;
     public ?string $accessTokenCipher = null;
     public ?int $purchaseSiteId = null;
@@ -147,6 +150,8 @@ class Order extends Element
         $this->disputedAt = $this->asDate($this->disputedAt);
         $this->needsReview = (bool)(int)$this->needsReview;
         $this->marketingOptIn = (bool)(int)$this->marketingOptIn;
+        $this->adConsent = (bool)(int)$this->adConsent;
+        $this->adConsentAt = $this->asDate($this->adConsentAt);
         foreach (['amountSubtotal', 'amountTax', 'amountTotal', 'purchaseSiteId'] as $name) {
             if ($this->$name !== null && $this->$name !== '') {
                 $this->$name = (int)$this->$name;
@@ -261,6 +266,8 @@ class Order extends Element
             $record->consentAcceptedAt = $this->consentAcceptedAt;
             $record->consentText = $this->consentText;
             $record->marketingOptIn = $this->marketingOptIn;
+            $record->adConsent = $this->adConsent;
+            $record->adConsentAt = $this->adConsentAt;
             $record->accessTokenHash = (string)$this->accessTokenHash;
             $record->accessTokenCipher = $this->accessTokenCipher;
             $record->purchaseSiteId = (int)$this->purchaseSiteId;

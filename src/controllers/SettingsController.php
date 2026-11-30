@@ -66,6 +66,10 @@ class SettingsController extends Controller
             $posted['crmCollectMarketingConsent'] = (bool)($posted['crmCollectMarketingConsent'] ?? false);
             $posted['crmRequireMarketingConsent'] = (bool)($posted['crmRequireMarketingConsent'] ?? false);
         }
+        if ($tab === 'ads') {
+            $posted['adsMetaEnabled'] = (bool)($posted['adsMetaEnabled'] ?? false);
+            $posted['adsGa4Enabled'] = (bool)($posted['adsGa4Enabled'] ?? false);
+        }
         if (isset($posted['defaultDownloadLimit'])) {
             $posted['defaultDownloadLimit'] = (int)$posted['defaultDownloadLimit'];
         }
@@ -118,6 +122,7 @@ class SettingsController extends Controller
             'consent' => 'Consent',
             'emails' => 'Emails',
             'crm' => 'CRM',
+            'ads' => 'Ads',
             'health' => 'Health',
         ];
         $out = [];
@@ -133,7 +138,7 @@ class SettingsController extends Controller
 
     private function normalizeTab(?string $tab, bool $setupComplete = false): string
     {
-        $allowed = ['setup', 'stripe', 'checkout', 'downloads', 'consent', 'emails', 'crm', 'health'];
+        $allowed = ['setup', 'stripe', 'checkout', 'downloads', 'consent', 'emails', 'crm', 'ads', 'health'];
         if ($tab !== null && in_array($tab, $allowed, true)) {
             return $tab;
         }

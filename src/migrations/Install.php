@@ -29,6 +29,8 @@ class Install extends Migration
                 'consentAcceptedAt' => $this->dateTime(),
                 'consentText' => $this->text(),
                 'marketingOptIn' => $this->boolean()->notNull()->defaultValue(false),
+                'adConsent' => $this->boolean()->notNull()->defaultValue(false),
+                'adConsentAt' => $this->dateTime(),
                 'accessTokenHash' => $this->char(64)->notNull(),
                 'accessTokenCipher' => $this->text(),
                 'purchaseSiteId' => $this->integer()->notNull(),
@@ -54,6 +56,44 @@ class Install extends Migration
             if (!$this->db->columnExists('{{%shop_orders}}', 'accessTokenCipher')) {
                 $this->addColumn('{{%shop_orders}}', 'accessTokenCipher', $this->text()->null()->after('accessTokenHash'));
             }
+            if (!$this->db->columnExists('{{%shop_orders}}', 'adConsent')) {
+                $this->addColumn('{{%shop_orders}}', 'adConsent', $this->boolean()->notNull()->defaultValue(false)->after('marketingOptIn'));
+            }
+            if (!$this->db->columnExists('{{%shop_orders}}', 'adConsentAt')) {
+                $this->addColumn('{{%shop_orders}}', 'adConsentAt', $this->dateTime()->null()->after('adConsent'));
+            }
+        }
+
+        if (!$this->db->tableExists('{{%shop_ad_contexts}}')) {
+            $this->createTable('{{%shop_ad_contexts}}', [
+                'id' => $this->primaryKey(),
+                'stripeCheckoutSessionId' => $this->string()->notNull(),
+                'payload' => $this->text()->notNull(),
+                'dateCreated' => $this->dateTime()->notNull(),
+                'dateUpdated' => $this->dateTime()->notNull(),
+                'uid' => $this->uid(),
+            ]);
+            $this->createIndex(null, '{{%shop_ad_contexts}}', ['stripeCheckoutSessionId'], true);
+            $this->createIndex(null, '{{%shop_ad_contexts}}', ['dateCreated']);
+        }
+
+        if (!$this->db->tableExists('{{%shop_ad_events}}')) {
+            $this->createTable('{{%shop_ad_events}}', [
+                'id' => $this->primaryKey(),
+                'orderId' => $this->integer()->notNull(),
+                'platform' => $this->string(16)->notNull(),
+                'eventName' => $this->string(32)->notNull()->defaultValue('purchase'),
+                'eventId' => $this->string(64)->notNull(),
+                'status' => $this->string(16)->notNull(),
+                'attempt' => $this->smallInteger()->notNull()->defaultValue(1),
+                'httpStatus' => $this->smallInteger(),
+                'detail' => $this->string(255),
+                'dateCreated' => $this->dateTime()->notNull(),
+                'dateUpdated' => $this->dateTime()->notNull(),
+                'uid' => $this->uid(),
+            ]);
+            $this->addForeignKey(null, '{{%shop_ad_events}}', ['orderId'], '{{%shop_orders}}', ['id'], 'CASCADE', null);
+            $this->createIndex(null, '{{%shop_ad_events}}', ['orderId', 'platform']);
         }
 
         if ($this->db->tableExists('{{%shop_downloads}}') && !$this->db->columnExists('{{%shop_downloads}}', 'tokenCipher')) {
@@ -178,6 +218,8 @@ class Install extends Migration
 
     public function safeDown(): bool
     {
+        $this->dropTableIfExists('{{%shop_ad_events}}');
+        $this->dropTableIfExists('{{%shop_ad_contexts}}');
         $this->dropTableIfExists('{{%shop_downloads}}');
         $this->dropTableIfExists('{{%shop_order_lines}}');
         $this->dropTableIfExists('{{%shop_orders}}');

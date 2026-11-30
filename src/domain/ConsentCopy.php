@@ -16,4 +16,24 @@ final class ConsentCopy
 
     /** Stored on orders and in Stripe metadata for session-only checkouts (there is no numbered version). */
     public const SESSION_VERSION = 'session';
+
+    /** Stored on orders and in Stripe metadata for checkouts containing both downloads and sessions. */
+    public const MIXED_VERSION = 'mixed';
+
+    /**
+     * Combines the download waiver and session terms for a mixed checkout.
+     */
+    public static function combine(string $downloadText, string $sessionText): string
+    {
+        $download = trim($downloadText);
+        $session = trim($sessionText);
+        if ($download === '') {
+            return $session;
+        }
+        if ($session === '' || $session === $download) {
+            return $download;
+        }
+
+        return $download . ' ' . $session;
+    }
 }

@@ -19,6 +19,10 @@ final class CheckoutRequest
         public readonly string $cancelUrl,
         public readonly bool $allowPromotionCodes,
         public readonly bool $marketingOptIn = false,
+        /** The buyer's consent cookie granted the marketing category when checkout started. */
+        public readonly bool $adConsent = false,
+        /** Unix seconds from the consent cookie. */
+        public readonly ?int $adConsentAt = null,
     ) {
     }
 

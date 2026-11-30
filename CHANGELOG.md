@@ -1,6 +1,24 @@
 # Release Notes for Handoff by ROOGUL
 
-## Unreleased
+## 1.2.0 - 2026-11-30
+
+- **Server-side ad conversions.** After a paid order is fulfilled, the plugin can send a `Purchase` event to the Meta Conversions API and a `purchase` event to GA4 (Measurement Protocol, which Google Ads can import as a key event). Configure it under **Settings → Ads**. Credentials are environment variables.
+- **Consent-gated.** Nothing is sent unless the buyer's consent cookie granted the marketing category when checkout started. The decision and the time of the buyer's choice are stored on the order, and an older consent version no longer counts. Without consent no request is made to either platform, and the skip is logged. Follows Consent by ROOGUL automatically when it is installed.
+- Hashed email (SHA-256), `fbp`/`fbc`, GA client and session IDs, IP address and user agent are sent for consenting buyers. Browser identifiers are held in a private table and deleted once sent. They are never written to Stripe. Meta is sent with Limited Data Use off, and GA4 with `ad_user_data` and `ad_personalization` set to `GRANTED`.
+- **Audit trail.** Every send attempt is recorded per order (platform, outcome, HTTP status) and shown on the order page. Transient failures retry twice. A permanent failure emails the admin recipients once every six hours per platform.
+- Orders gain `adConsent` and `adConsentAt`. New tables `shop_ad_contexts` and `shop_ad_events`. **Run migrations after updating.** Existing orders count as "no consent", so nothing is ever sent retroactively.
+- New unit tests for consent parsing, identifier validation, hashing, both payloads, and adapter response handling.
+- Not included: Google Ads API upload with `gclid` and enhanced conversions, refund adjustments, and US state-law Limited Data Use.
+
+## 1.1.1 - 2026-11-27
+
+- **Mixed checkouts & upsells.** Sessions and downloads can now be combined in the offer step, cart, and Stripe Checkout (e.g. upselling a session on a download product). Mixed checkouts combine the download waiver and session terms into one acceptance message and snapshot it onto the order.
+- Updated thanks page, order page, and delivery email templates to display mixed download + session orders cleanly.
+- **Upsells without an Offer price.** Any purchasable product can now be attached under **Offer upsells**. It is offered at its regular or sale price when no Offer price is set. Setting an Offer price still overrides it, and that price must have synced to Stripe first. Previously these products were hidden from the offer step.
+- Checkout no longer drops a chosen extra silently. If an extra can't be priced, the buyer sees an error instead of being charged without it.
+- New Twig helper `craft.handoff.upsellPrice(entry)` (and `upsellAmount`), which returns the price an entry is offered at as an upsell.
+
+## 1.1.0 - 2026-11-26
 
 - **Cart.** A per-browser cart, held in the Craft session. Add products with `craft.handoff.addToCartForm(entry)` and check out the whole cart in one Stripe Checkout Session. Buy now still works alongside it. No migration.
 - **Cart offer step.** New setting under Checkout: **Show the offer step before cart checkout**. When on, upsells from every cart item are offered before Stripe. Buy now keeps its own per-product offer step.

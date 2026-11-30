@@ -363,6 +363,104 @@
             value: settings.crmGhlPipelineStageId,
             instructions: 'Optional. Defaults to the pipeline’s first stage when omitted.'|t('handoff-by-roogul'),
         }) }}
+    {% elseif selectedTab == 'ads' %}
+        <p class="light">{{ 'After a paid order is fulfilled, a purchase event can be sent from the server to Meta and GA4. Credentials stay in .env.'|t('handoff-by-roogul') }}</p>
+        <p class="warning">{{ 'Events are sent only for buyers whose consent cookie granted the marketing category when checkout started. Nothing is sent for anyone else, and the browser Pixel or Google tag must be gated by the same consent. The decision is stored on each order.'|t('handoff-by-roogul') }}</p>
+
+        <h2>{{ 'Consent'|t('handoff-by-roogul') }}</h2>
+        {{ forms.textField({
+            label: 'Consent cookie name'|t('handoff-by-roogul'),
+            id: 'adsConsentCookieName',
+            name: 'settings[adsConsentCookieName]',
+            value: settings.adsConsentCookieName,
+            errors: settings.getErrors('adsConsentCookieName'),
+            placeholder: 'consent',
+            instructions: 'Leave blank to follow Consent by ROOGUL (or "consent" if it is not installed).'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.textField({
+            label: 'Consent category'|t('handoff-by-roogul'),
+            id: 'adsConsentCategory',
+            name: 'settings[adsConsentCategory]',
+            value: settings.adsConsentCategory,
+            required: true,
+            errors: settings.getErrors('adsConsentCategory'),
+            instructions: 'The category that must be granted. In Consent by ROOGUL, "marketing" covers ad_storage, ad_user_data and ad_personalization.'|t('handoff-by-roogul'),
+        }) }}
+
+        <hr>
+
+        <h2>{{ 'Meta Conversions API'|t('handoff-by-roogul') }}</h2>
+        {{ forms.lightswitchField({
+            label: 'Enable Meta'|t('handoff-by-roogul'),
+            id: 'adsMetaEnabled',
+            name: 'settings[adsMetaEnabled]',
+            on: settings.adsMetaEnabled,
+        }) }}
+        {{ forms.textField({
+            label: 'Pixel ID'|t('handoff-by-roogul'),
+            id: 'adsMetaPixelId',
+            name: 'settings[adsMetaPixelId]',
+            value: settings.adsMetaPixelId,
+            errors: settings.getErrors('adsMetaPixelId'),
+            instructions: 'The numeric dataset or Pixel ID from Meta Events Manager.'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.autosuggestField({
+            label: 'Access token'|t('handoff-by-roogul'),
+            id: 'adsMetaAccessToken',
+            name: 'settings[adsMetaAccessToken]',
+            value: settings.adsMetaAccessToken,
+            suggestEnvVars: true,
+            errors: settings.getErrors('adsMetaAccessToken'),
+            instructions: 'Environment variable only, for example $META_CAPI_ACCESS_TOKEN. Generate it in Events Manager under Settings, Conversions API.'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.textField({
+            label: 'Test event code'|t('handoff-by-roogul'),
+            id: 'adsMetaTestEventCode',
+            name: 'settings[adsMetaTestEventCode]',
+            value: settings.adsMetaTestEventCode,
+            errors: settings.getErrors('adsMetaTestEventCode'),
+            instructions: 'Optional. While set, events appear under Test events in Events Manager and are not used for ads. Clear it before launch.'|t('handoff-by-roogul'),
+        }) }}
+
+        <hr>
+
+        <h2>{{ 'Google Analytics 4'|t('handoff-by-roogul') }}</h2>
+        <p class="light">{{ 'Sends a purchase event through the Measurement Protocol. To count it in Google Ads, mark purchase as a key event in GA4 and import it into Google Ads. This is not Google Ads enhanced conversions.'|t('handoff-by-roogul') }}</p>
+        {{ forms.lightswitchField({
+            label: 'Enable GA4'|t('handoff-by-roogul'),
+            id: 'adsGa4Enabled',
+            name: 'settings[adsGa4Enabled]',
+            on: settings.adsGa4Enabled,
+        }) }}
+        {{ forms.textField({
+            label: 'Measurement ID'|t('handoff-by-roogul'),
+            id: 'adsGa4MeasurementId',
+            name: 'settings[adsGa4MeasurementId]',
+            value: settings.adsGa4MeasurementId,
+            placeholder: 'G-ABC123XYZ',
+            errors: settings.getErrors('adsGa4MeasurementId'),
+            instructions: 'From your GA4 web data stream.'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.autosuggestField({
+            label: 'API secret'|t('handoff-by-roogul'),
+            id: 'adsGa4ApiSecret',
+            name: 'settings[adsGa4ApiSecret]',
+            value: settings.adsGa4ApiSecret,
+            suggestEnvVars: true,
+            errors: settings.getErrors('adsGa4ApiSecret'),
+            instructions: 'Environment variable only, for example $GA4_API_SECRET. Create it under the data stream, Measurement Protocol API secrets.'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.selectField({
+            label: 'Collection region'|t('handoff-by-roogul'),
+            id: 'adsGa4Region',
+            name: 'settings[adsGa4Region]',
+            value: settings.adsGa4Region,
+            options: [
+                { label: 'EU (region1.google-analytics.com)'|t('handoff-by-roogul'), value: 'eu' },
+                { label: 'Global (www.google-analytics.com)'|t('handoff-by-roogul'), value: 'global' },
+            ],
+            errors: settings.getErrors('adsGa4Region'),
+        }) }}
     {% elseif selectedTab == 'health' and health %}
         <div class="shop-health">
             <section class="pane">

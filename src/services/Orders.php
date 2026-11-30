@@ -119,11 +119,20 @@ class Orders extends Component
                 $reason = 'files_missing';
             }
 
-            $currentText = $session->consentTextVersion === ConsentCopy::SESSION_VERSION
-                ? $settings->sessionConsentText
-                : $settings->consentText;
+            if ($session->consentTextVersion === ConsentCopy::SESSION_VERSION) {
+                $currentText = $settings->sessionConsentText;
+            } elseif ($session->consentTextVersion === ConsentCopy::MIXED_VERSION) {
+                $currentText = ConsentCopy::combine($settings->consentText, $settings->sessionConsentText);
+            } else {
+                $currentText = $settings->consentText;
+            }
             $order = $this->newOrder($session, $consent, $reason, $currentText, $session->consentTextVersion);
             $order->marketingOptIn = $session->marketingOptIn;
+            // Recorded now because the browser is long gone by the time ad events are sent.
+            $order->adConsent = $session->adConsent;
+            $order->adConsentAt = $session->adConsent && $session->adConsentAt !== null
+                ? new DateTime('@' . $session->adConsentAt)
+                : null;
             $this->saveOrder($order);
 
             foreach ($items as $item) {
@@ -174,6 +183,7 @@ class Orders extends Component
         }
 
         Plugin::getInstance()->crm->queueAfterFulfil($order);
+        Plugin::getInstance()->ads->queueAfterFulfil($order);
 
         return $order;
     }

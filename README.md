@@ -105,7 +105,7 @@ Set **Product type** to **Session** on the Digital Product field to sell a 1-1 s
 - **Delivery is manual.** After payment the buyer gets a confirmation email, and the thanks and order pages show the session title and the **Session note**. If the note is blank, a default line says the buyer will be contacted to arrange the session. The plugin sends no booking link.
 - **Scheduling happens outside the plugin.** A CRM-side automation books and follows up. Nothing in Handoff picks a time.
 - **Packs are separate products.** A pack of several sessions is its own product with its own price. There is no quantity.
-- **Sessions and downloads never share a cart or checkout.** Adding a session to a cart that holds downloads (or the reverse) is refused, and checkout refuses a mixed basket. Upsells are filtered to the primary product's kind, so a session never offers a download and the reverse.
+- **Sessions and downloads can be mixed** in the cart, offer step, and checkout. Mixed checkouts combine the download waiver (`consentText`) and session terms (`sessionConsentText`) into one Stripe Checkout acceptance message.
 - **Session terms** use the text under **Handoff → Settings → Consent** (`sessionConsentText`), which is a placeholder until it has been reviewed. Each order keeps a snapshot of the text it was sold under. Session terms have no version history yet, so changing them does not create a new version number.
 
 Currency comes from plugin settings (GBP by default). One currency per catalogue. Prices are sent to Stripe as **tax-inclusive** unless you switch tax behaviour to exclusive.
@@ -127,7 +127,8 @@ Currency comes from plugin settings (GBP by default). One currency per catalogue
 {{ craft.handoff.isOnSale(entry) }}
 {{ craft.handoff.saleStartsAt(entry) }}
 {{ craft.handoff.saleEndsAt(entry) }}
-{{ craft.handoff.offerPrice(entry) }}
+{{ craft.handoff.offerPrice(entry) }}     {# Offer price only, empty when not set #}
+{{ craft.handoff.upsellPrice(entry) }}    {# price offered as an upsell: Offer price, else regular or sale #}
 
 {% if craft.handoff.isPurchasable(entry) %}
     <p>Ready to buy.</p>
@@ -195,6 +196,55 @@ Exclude these paths from Blitz and any CDN cache:
 /handoff-by-roogul/webhook
 ```
 
+## Ad conversions (Meta and Google)
+
+After a paid order is fulfilled, the plugin can send a server-side `Purchase` event to the Meta Conversions API and a `purchase` event to GA4 through the Measurement Protocol. Configure it under **Handoff → Settings → Ads**. Credentials are environment variables, like the Stripe and CRM keys.
+
+**Consent comes first.** Under UK GDPR and PECR, ad measurement needs consent, and sending it from a server does not change that. The plugin therefore sends nothing unless the buyer's consent cookie granted the **marketing** category when checkout started:
+
+- It reads the cookie written by Consent by ROOGUL (name and version are followed automatically when that plugin is installed). Without that plugin it reads a cookie named `consent` in the same JSON format, or whatever you set under Settings → Ads.
+- The decision is stored on the order (`adConsent`, plus the time of the buyer's choice), because the webhook that fulfils the order runs later with no browser. Orders from before this feature count as "no consent".
+- No consent means no request is made to Meta or Google. The skip is logged against the order.
+- A consent version bump in Consent by ROOGUL invalidates old choices here as well.
+
+**What is sent, for consenting buyers only**
+
+| | Meta | GA4 |
+| --- | --- | --- |
+| Identity | SHA-256 of the email, `fbp`, `fbc`, IP address, user agent | SHA-256 of the email, GA client ID and session ID, IP address (for location) |
+| Purchase | Order total, currency, product IDs, order reference | Order total, tax, currency, items, order reference |
+| Consent signals | `data_processing_options: []` (Limited Data Use not applied) | `consent.ad_user_data` and `consent.ad_personalization` set to `GRANTED` |
+
+Phone numbers and names are not collected by Checkout, so they are not sent. The raw email address is never sent.
+
+**Browser identifiers** (`fbp`, `fbc`, GA client and session IDs, IP, user agent, the product page URL) are captured at checkout, held in a private table, and deleted as soon as the events have been sent. They are not written to Stripe. Stripe metadata only carries the consent flag and its timestamp. Rows that are never used are purged after seven days.
+
+**Audit trail.** Every attempt is logged per order, with the platform, outcome (`sent`, `retry`, `failed` or `skipped`), HTTP status and a short note. It holds no personal data. It shows on the order page in the control panel. Transient failures retry twice, after 5 and 30 minutes. A permanent failure emails the admin alert recipients once every six hours per platform.
+
+**What you still need on the site**
+
+1. The browser tags, gated by the same consent: the Meta Pixel and Google tag with `data-consent="marketing"` (or Consent Mode in GTM). Without them there are no `_fbp` or `_ga` cookies to capture.
+2. A matching browser event on the thanks page, so each platform counts a purchase once. Fire it only when `order` exists, and use the order reference as the shared ID:
+
+```twig
+{% if order %}
+<script type="text/plain" data-consent="marketing">
+  fbq('track', 'Purchase', { value: {{ (order.amountTotal / 100)|json_encode|raw }}, currency: '{{ order.currency }}' }, { eventID: '{{ order.reference }}' });
+  gtag('event', 'purchase', { transaction_id: '{{ order.reference }}', value: {{ (order.amountTotal / 100)|json_encode|raw }}, currency: '{{ order.currency }}' });
+</script>
+{% endif %}
+```
+
+   (Adjust the amount for zero-decimal currencies such as JPY.) Meta de-duplicates on `eventID`, and GA4 on `transaction_id`.
+
+3. In GA4, mark `purchase` as a key event. To count it in Google Ads, link the accounts and import that key event.
+
+**Know the limits.** GA4's Measurement Protocol is not Google Ads enhanced conversions. It does not upload to Google Ads, it has no `gclid` field, and Google only reports it was received, not that it was counted. Attribution to an ad click depends on the GA client and session IDs joining the buyer's original session. Buyers who decline are not sent server-side. Google's Consent Mode in the browser still provides modelled conversions for them.
+
+**Privacy policy.** Your policy should name Meta and Google as recipients and say that hashed contact details are shared for ad measurement, and only if the buyer accepted marketing cookies. Suggested wording, for your own review:
+
+> If you accept marketing cookies and then make a purchase, we share a pseudonymised record of that purchase with Meta Platforms and Google so we can measure our advertising. This includes a hashed version of your email address, your IP address, browser details, and the order value. We don't share it if you decline marketing cookies.
+
 ## Control panel
 
 **Handoff → Settings → Setup** is the first-run checklist. **Health** is for ongoing webhook and sync diagnostics.
@@ -215,4 +265,4 @@ Unit tests cover pricing, download rules, refunds, consent, Checkout parameters,
 
 ## Not in this version
 
-Free products, bundles, quantities above one, carts that follow the buyer across devices, session booking or calendars, shipping, stock, PDF watermarking, and sales reports. The buy-now and cart offer steps and CRM connectors (Brevo / GHL) are available. Phase notes for the rest live in the product spec.
+Free products, bundles, quantities above one, carts that follow the buyer across devices, session booking or calendars, shipping, stock, PDF watermarking, and sales reports. Also not yet: Google Ads API conversion upload (with `gclid` and enhanced conversions), refund adjustments sent to ad platforms, and US state-law Limited Data Use for Meta. The buy-now and cart offer steps and CRM connectors (Brevo / GHL) are available. Phase notes for the rest live in the product spec.

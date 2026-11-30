@@ -27,6 +27,7 @@ use roogul\handoff\elements\Order;
 use roogul\handoff\fields\DigitalProductField;
 use roogul\handoff\models\Settings;
 use roogul\handoff\records\ConsentVersionRecord;
+use roogul\handoff\services\Ads;
 use roogul\handoff\services\Cart;
 use roogul\handoff\services\Checkout;
 use roogul\handoff\services\Crm;
@@ -49,11 +50,12 @@ use yii\base\Event;
  * @property Mailer $mailer
  * @property Health $health
  * @property Crm $crm
+ * @property Ads $ads
  * @method Settings getSettings()
  */
 class Plugin extends BasePlugin
 {
-    public string $schemaVersion = '1.6.0';
+    public string $schemaVersion = '1.7.0';
     public bool $hasCpSettings = true;
     public bool $hasCpSection = true;
 
@@ -70,6 +72,7 @@ class Plugin extends BasePlugin
                 'mailer' => Mailer::class,
                 'health' => Health::class,
                 'crm' => Crm::class,
+                'ads' => Ads::class,
             ],
         ];
     }

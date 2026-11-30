@@ -13,6 +13,7 @@ use craft\fields\PlainText;
 use craft\helpers\ElementHelper;
 use roogul\handoff\domain\OfferSelection;
 use roogul\handoff\domain\ProductKind;
+use roogul\handoff\domain\UpsellPricing;
 use roogul\handoff\elements\Order;
 use roogul\handoff\fields\DigitalProductField;
 use roogul\handoff\jobs\ArchiveProductJob;
@@ -133,7 +134,6 @@ class Products extends Component
             if ($id === (int)$primary->id) {
                 continue;
             }
-            // Downloads and sessions are never mixed in one checkout, so only offer the same kind.
             $entry = Entry::find()
                 ->id($id)
                 ->siteId((int)$primary->siteId)
@@ -141,7 +141,7 @@ class Products extends Component
                 ->drafts(false)
                 ->revisions(false)
                 ->one();
-            if ($entry && $this->isOfferableAsUpsell($entry) && $this->value($entry)?->kind === $product->kind) {
+            if ($entry && $this->isOfferableAsUpsell($entry)) {
                 $out[] = $entry;
             }
         }
@@ -166,20 +166,19 @@ class Products extends Component
         return $this->validUpsells($primary) !== [];
     }
 
+    /**
+     * Any purchasable product can be an upsell. Its Offer price is optional: without one, the
+     * regular or sale price is offered. A set Offer price must have synced to Stripe first.
+     */
     public function isOfferableAsUpsell(Entry $entry): bool
     {
-        if (!$this->isPurchasable($entry)) {
-            return false;
-        }
         $product = $this->value($entry);
-        if ($product === null || $product->offerPrice === null || $product->offerPrice < 1) {
-            return false;
-        }
-        if ($product->price !== null && $product->offerPrice >= $product->price) {
-            return false;
-        }
 
-        return is_string($product->stripeOfferPriceId) && $product->stripeOfferPriceId !== '';
+        return UpsellPricing::isOfferable(
+            $this->isPurchasable($entry),
+            $product?->offerPrice,
+            $product?->stripeOfferPriceId,
+        );
     }
 
     /**

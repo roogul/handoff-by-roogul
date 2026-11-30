@@ -39,12 +39,15 @@
                     reference: order.reference,
                     date: order.dateCreated|date('d/m/Y')
                 }) }}</p>
-                {% set sessionOnly = lines|length > 0 and lines|filter(l => l.kind != 'session')|length == 0 %}
-                <p class="ho-lede">{% if sessionOnly %}{{ 'Your order is confirmed. Your session details are below. We’ve also emailed them to {email}.'|t('handoff-by-roogul', { email: order.email }) }}{% else %}{{ 'Your order is confirmed. Download your files below. We’ve also emailed a link to this page to {email}.'|t('handoff-by-roogul', { email: order.email }) }}{% endif %}</p>
+                {% set hasSessions = lines|filter(l => l.kind == 'session')|length > 0 %}
+                {% set hasDownloads = lines|filter(l => l.kind != 'session')|length > 0 %}
+                {% set sessionOnly = hasSessions and not hasDownloads %}
+                {% set mixedOrder = hasSessions and hasDownloads %}
+                <p class="ho-lede">{% if sessionOnly %}{{ 'Your order is confirmed. Your session details are below. We’ve also emailed them to {email}.'|t('handoff-by-roogul', { email: order.email }) }}{% elseif mixedOrder %}{{ 'Your order is confirmed. Your downloads and session details are below. We’ve also emailed a link to this page to {email}.'|t('handoff-by-roogul', { email: order.email }) }}{% else %}{{ 'Your order is confirmed. Download your files below. We’ve also emailed a link to this page to {email}.'|t('handoff-by-roogul', { email: order.email }) }}{% endif %}</p>
             </div>
 
             <section class="ho-section">
-                {% include 'handoff-by-roogul/_frontend/section' with { label: (sessionOnly ? 'Your sessions' : 'Downloads')|t('handoff-by-roogul') } %}
+                {% include 'handoff-by-roogul/_frontend/section' with { label: (sessionOnly ? 'Your sessions' : (mixedOrder ? 'Downloads & sessions' : 'Downloads'))|t('handoff-by-roogul') } %}
                 {% include 'handoff-by-roogul/_frontend/files' with { lines: lines } %}
             </section>
 

@@ -15,7 +15,7 @@
                 { label: 'Download. Private files, sent after payment'|t('handoff-by-roogul'), value: 'download' },
                 { label: 'Session. A 1-1 session or meeting, no file'|t('handoff-by-roogul'), value: 'session' },
             ],
-            instructions: 'Downloads need at least one private file. Sessions need no file. Sessions and downloads are bought separately, so one checkout never holds both.'|t('handoff-by-roogul'),
+            instructions: 'Downloads need at least one private file. Sessions need no file.'|t('handoff-by-roogul'),
         }) }}
     </div>
 
@@ -139,7 +139,7 @@
             value: value.offerPriceInput,
             inputmode: 'decimal',
             placeholder: '9.00',
-            instructions: 'Optional. Used when this product is added as an upsell on another product’s offer step. Must be lower than the catalogue price.'|t('handoff-by-roogul'),
+            instructions: 'Optional. When this product is offered as an upsell, this price replaces its regular or sale price. Leave blank to offer it at its normal price. Must be lower than the catalogue price.'|t('handoff-by-roogul'),
         }) }}
         {{ forms.elementSelectField({
             label: 'Offer upsells'|t('handoff-by-roogul'),
@@ -149,7 +149,7 @@
             elements: value.upsellEntries,
             viewMode: 'list',
             limit: null,
-            instructions: 'Products offered after Buy now, before Stripe Checkout. Each upsell needs its own offer price synced to Stripe.'|t('handoff-by-roogul'),
+            instructions: 'Products offered after Buy now, before Stripe Checkout. Each is offered at its Offer price, or at its regular or sale price if it has none.'|t('handoff-by-roogul'),
         }) }}
     </div>
 

@@ -148,24 +148,31 @@ class Checkout extends Component
         }
         foreach ($upsells as $upsell) {
             $upsellProduct = Plugin::getInstance()->products->value($upsell);
-            if ($upsellProduct === null || !$upsellProduct->stripeOfferPriceId) {
-                continue;
+            $upsellPriceId = $upsellProduct?->upsellStripePriceId();
+            if ($upsellPriceId === null || $upsellPriceId === '') {
+                // Never drop an extra silently: the buyer chose it, so they must not be charged without it.
+                throw new NotPurchasableException(
+                    Craft::t('handoff-by-roogul', 'One of your extras isn’t available right now. Please try again.'),
+                    $backUrl,
+                );
             }
-            $lines[] = new CheckoutLine($upsellProduct->stripeOfferPriceId, (int)$upsell->id);
+            $lines[] = new CheckoutLine($upsellPriceId, (int)$upsell->id);
         }
 
         $kinds = [];
         foreach (array_merge($entries, $upsells) as $item) {
             $kinds[] = Plugin::getInstance()->products->value($item)?->kind ?? ProductKind::DOWNLOAD;
         }
-        if (!ProductKind::singleKind($kinds)) {
-            throw new NotPurchasableException(
-                Craft::t('handoff-by-roogul', 'Sessions and downloads are bought separately. Check out each one on its own.'),
-                $backUrl,
-            );
-        }
 
-        if (in_array(ProductKind::SESSION, $kinds, true)) {
+        $hasSession = in_array(ProductKind::SESSION, $kinds, true);
+        $hasDownload = in_array(ProductKind::DOWNLOAD, $kinds, true);
+
+        if ($hasSession && $hasDownload) {
+            $version = ConsentVersionRecord::find()->orderBy(['version' => SORT_DESC])->one();
+            $downloadText = $version ? (string)$version->text : $settings->consentText;
+            $consentVersion = ConsentCopy::MIXED_VERSION;
+            $consentText = ConsentCopy::combine($downloadText, $settings->sessionConsentText);
+        } elseif ($hasSession) {
             // Session terms are plain acceptance text, not the download waiver. They are not numbered yet.
             $consentVersion = ConsentCopy::SESSION_VERSION;
             $consentText = $settings->sessionConsentText;
@@ -181,6 +188,9 @@ class Checkout extends Component
         // Only honour opt-in when the client chose to collect it (unticked = false).
         $optIn = $settings->crmCollectMarketingConsent && $marketingOptIn;
 
+        // Ad conversions need the buyer's marketing consent. Read it now, while the browser is here.
+        $adContext = Plugin::getInstance()->ads->contextForCheckout();
+
         $request = new CheckoutRequest(
             lines: $lines,
             entryId: (int)$primary->id,
@@ -191,6 +201,8 @@ class Checkout extends Component
             cancelUrl: $cancelUrl,
             allowPromotionCodes: (bool)$settings->allowPromotionCodes,
             marketingOptIn: $optIn,
+            adConsent: $adContext->consent,
+            adConsentAt: $adContext->consentAt,
         );
 
         $params = (new CheckoutSessionBuilder())->params($request);
@@ -214,6 +226,7 @@ class Checkout extends Component
             (string)$session->id,
             array_map(static fn($line) => $line->entryId, $lines),
         );
+        Plugin::getInstance()->ads->rememberContext((string)$session->id, $adContext);
 
         return $session->url;
     }

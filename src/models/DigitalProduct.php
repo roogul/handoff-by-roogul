@@ -14,6 +14,7 @@ use roogul\handoff\domain\CrmTags;
 use roogul\handoff\domain\Money;
 use roogul\handoff\domain\ProductKind;
 use roogul\handoff\domain\SaleSchedule;
+use roogul\handoff\domain\UpsellPricing;
 
 /**
  * Value object stored by the Digital Product field.
@@ -283,6 +284,18 @@ class DigitalProduct extends Model
     public function salePriceInput(): string
     {
         return $this->formatMinor($this->salePrice);
+    }
+
+    /** Amount offered when this product is an upsell (Offer price if set, otherwise the price in effect). */
+    public function upsellAmount(?DateTimeInterface $now = null): ?int
+    {
+        return UpsellPricing::amount($this->offerPrice, $this->effectivePrice($now));
+    }
+
+    /** Stripe Price charged when this product is an upsell. Null means it cannot be sold as an upsell yet. */
+    public function upsellStripePriceId(?DateTimeInterface $now = null): ?string
+    {
+        return UpsellPricing::stripePriceId($this->offerPrice, $this->stripeOfferPriceId, $this->effectiveStripePriceId($now));
     }
 
     public function crmGhlTagsInput(): string

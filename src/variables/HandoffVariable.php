@@ -195,6 +195,36 @@ class HandoffVariable
     }
 
     /**
+     * Minor-unit amount this entry is offered at as an upsell: the Offer price if set, otherwise the
+     * regular or sale price in effect. Null when the entry has no product.
+     */
+    public function upsellAmount(mixed $entry): ?int
+    {
+        if (!$entry instanceof Entry) {
+            return null;
+        }
+
+        return Plugin::getInstance()->products->value($entry)?->upsellAmount();
+    }
+
+    /**
+     * Formatted upsell price, for example £9.00. Empty when the entry has no product.
+     */
+    public function upsellPrice(mixed $entry): string
+    {
+        if (!$entry instanceof Entry) {
+            return '';
+        }
+        $product = Plugin::getInstance()->products->value($entry);
+        $amount = $product?->upsellAmount();
+        if ($product === null || $amount === null) {
+            return '';
+        }
+
+        return Money::format($amount, $product->currency ?: Plugin::getInstance()->getSettings()->currency);
+    }
+
+    /**
      * @return list<Entry>
      */
     public function upsells(mixed $entry): array

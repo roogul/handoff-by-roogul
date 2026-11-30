@@ -21,7 +21,12 @@ final class CheckoutSessionBuilder
             'consentTextVersion' => $request->consentTextVersion,
             'craftEntryIds' => implode(',', $entryIds),
             'marketingOptIn' => $request->marketingOptIn ? '1' : '0',
+            // A flag and a timestamp only. Browser identifiers never go into Stripe metadata.
+            'adConsent' => $request->adConsent ? '1' : '0',
         ];
+        if ($request->adConsent && $request->adConsentAt !== null) {
+            $metadata['adConsentAt'] = (string)$request->adConsentAt;
+        }
 
         $lineItems = [];
         foreach ($request->lines as $line) {

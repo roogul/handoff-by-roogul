@@ -83,6 +83,8 @@ class OrderQuery extends ElementQuery
             'shop_orders.consentAcceptedAt',
             'shop_orders.consentText',
             'shop_orders.marketingOptIn',
+            'shop_orders.adConsent',
+            'shop_orders.adConsentAt',
             'shop_orders.accessTokenHash',
             'shop_orders.accessTokenCipher',
             'shop_orders.purchaseSiteId',

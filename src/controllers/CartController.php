@@ -52,12 +52,6 @@ class CartController extends Controller
             case 'full':
                 $session->setError(Craft::t('handoff-by-roogul', 'Your cart is full. Check out, or remove an item, to add more.'));
                 break;
-            case 'mixed':
-                $session->setError(Craft::t(
-                    'handoff-by-roogul',
-                    'Sessions and downloads are bought separately. Check out, or remove the items already in your cart, before adding this one.',
-                ));
-                break;
             default:
                 $session->setError(Craft::t('handoff-by-roogul', 'This product isn’t available.'));
         }

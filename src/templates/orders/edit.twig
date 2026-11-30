@@ -43,6 +43,50 @@
             </section>
         </div>
 
+        {% if adsEnabled or adEvents or order.adConsent %}
+            <section class="pane">
+                <h2>{{ 'Ad conversions'|t('handoff-by-roogul') }}</h2>
+                <p>
+                    {{ 'Marketing consent at checkout'|t('handoff-by-roogul') }}:
+                    {% if order.adConsent %}
+                        {{ 'Yes'|t('handoff-by-roogul') }}{% if order.adConsentAt %}
+                            <span class="light">({{ 'choice made {when}'|t('handoff-by-roogul', { when: order.adConsentAt|datetime }) }})</span>
+                        {% endif %}
+                    {% else %}
+                        {{ 'No'|t('handoff-by-roogul') }}
+                        <span class="light">({{ 'nothing was sent to ad platforms'|t('handoff-by-roogul') }})</span>
+                    {% endif %}
+                </p>
+                {% if adEvents %}
+                    <table class="data fullwidth">
+                        <thead>
+                            <tr>
+                                <th>{{ 'Platform'|t('handoff-by-roogul') }}</th>
+                                <th>{{ 'Result'|t('handoff-by-roogul') }}</th>
+                                <th>{{ 'Detail'|t('handoff-by-roogul') }}</th>
+                                <th>{{ 'When'|t('handoff-by-roogul') }}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for event in adEvents %}
+                                <tr>
+                                    <td>{{ event.platform }}</td>
+                                    <td>
+                                        {{ event.status }}
+                                        {% if event.attempt > 1 %}<span class="light">({{ 'attempt {n}'|t('handoff-by-roogul', { n: event.attempt }) }})</span>{% endif %}
+                                    </td>
+                                    <td>{% if event.httpStatus %}HTTP {{ event.httpStatus }}{% if event.detail %} · {% endif %}{% endif %}{{ event.detail }}</td>
+                                    <td>{{ event.dateCreated ? event.dateCreated|datetime : '—' }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                {% else %}
+                    <p class="light">{{ 'No ad events have been recorded for this order yet.'|t('handoff-by-roogul') }}</p>
+                {% endif %}
+            </section>
+        {% endif %}
+
         <section class="pane">
             <h2>{{ 'Downloads'|t('handoff-by-roogul') }}</h2>
             {% for line in lines %}

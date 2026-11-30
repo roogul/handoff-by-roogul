@@ -53,20 +53,21 @@
                 <div class="ho-stack" id="ho-offer-list">
                     {% for upsell in upsells %}
                         {% set upsellProduct = products.value(upsell) %}
-                        {% set amount = upsellProduct and upsellProduct.offerPrice ? upsellProduct.offerPrice : 0 %}
+                        {% set amount = craft.handoff.upsellAmount(upsell) ?? 0 %}
+                        {% set regularAmount = upsellProduct.price ?? 0 %}
                         <label class="ho-offer-card" data-amount="{{ amount }}">
                             <input type="checkbox" name="upsellEntryIds[]" value="{{ upsell.id }}">
                             <div class="ho-offer-card__image" aria-hidden="true">{{ 'Image'|t('handoff-by-roogul') }}</div>
                             <div class="ho-offer-card__info">
                                 <p class="ho-table__title">{{ upsell.title }}</p>
-                                {% if upsellProduct and craft.handoff.regularPrice(upsell) and craft.handoff.offerPrice(upsell) %}
-                                    <p class="ho-meta"><s>{{ craft.handoff.regularPrice(upsell) }}</s> {{ craft.handoff.offerPrice(upsell) }}</p>
+                                {% if amount and regularAmount and amount < regularAmount %}
+                                    <p class="ho-meta"><s>{{ craft.handoff.regularPrice(upsell) }}</s> {{ craft.handoff.upsellPrice(upsell) }}</p>
                                 {% else %}
-                                    <p class="ho-meta">{{ craft.handoff.offerPrice(upsell) }}</p>
+                                    <p class="ho-meta">{{ craft.handoff.upsellPrice(upsell) }}</p>
                                 {% endif %}
                             </div>
                             <div class="ho-offer-card__action">
-                                <p class="ho-table__title">{{ craft.handoff.offerPrice(upsell) }}</p>
+                                <p class="ho-table__title">{{ craft.handoff.upsellPrice(upsell) }}</p>
                                 <span class="ho-offer-card__select">
                                     <span class="ho-check" aria-hidden="true">
                                         <svg class="ho-tick" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true" hidden><path d="M2.5 6.2L5 8.5L9.5 3.5" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke="white"/></svg>

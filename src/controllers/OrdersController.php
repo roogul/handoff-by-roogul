@@ -48,6 +48,8 @@ class OrdersController extends Controller
             'lines' => (new OrderPresenter())->lines($order, 'none', ''),
             'selectedSubnavItem' => 'orders',
             'canManage' => $this->canManage(),
+            'adEvents' => Plugin::getInstance()->ads->eventsForOrder((int)$order->id),
+            'adsEnabled' => Plugin::getInstance()->ads->isEnabled(),
             'stripePaymentUrl' => \roogul\handoff\stripe\DashboardLinks::payment(
                 $order->stripePaymentIntentId,
                 $settings->keyMode(),

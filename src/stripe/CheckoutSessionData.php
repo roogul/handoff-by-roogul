@@ -33,6 +33,8 @@ final class CheckoutSessionData
         public readonly ?int $lineAmount,
         public readonly ?string $lineDescription,
         public readonly bool $marketingOptIn = false,
+        public readonly bool $adConsent = false,
+        public readonly ?int $adConsentAt = null,
     ) {
     }
 
@@ -84,6 +86,10 @@ final class CheckoutSessionData
             lineAmount: $first?->amount,
             lineDescription: $first?->description,
             marketingOptIn: self::marketingOptIn($session, $metadata),
+            adConsent: ($metadata['adConsent'] ?? null) === '1',
+            adConsentAt: ($metadata['adConsent'] ?? null) === '1' && isset($metadata['adConsentAt']) && ctype_digit((string)$metadata['adConsentAt'])
+                ? (int)$metadata['adConsentAt']
+                : null,
         );
     }
 
