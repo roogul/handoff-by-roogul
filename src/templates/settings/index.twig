@@ -157,6 +157,86 @@
             errors: settings.getErrors('successTemplate'),
             instructions: 'Site template for /handoff/thanks. Falls back to the plugin template when this file is missing.'|t('handoff-by-roogul'),
         }) }}
+
+        <hr>
+
+        <h2>{{ 'Order numbers'|t('handoff-by-roogul') }}</h2>
+        <p class="light">{{ 'Applies to new orders only. Existing order references are never changed.'|t('handoff-by-roogul') }}</p>
+        {{ forms.textField({
+            label: 'Order number prefix'|t('handoff-by-roogul'),
+            id: 'orderReferencePrefix',
+            name: 'settings[orderReferencePrefix]',
+            value: settings.orderReferencePrefix,
+            placeholder: 'RGL-',
+            maxlength: 16,
+            errors: settings.getErrors('orderReferencePrefix'),
+            instructions: 'Optional. Letters, numbers, hyphens, or underscores (max 16 characters). Leave blank for no prefix.'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.selectField({
+            label: 'Order number format'|t('handoff-by-roogul'),
+            id: 'orderReferenceFormat',
+            name: 'settings[orderReferenceFormat]',
+            value: settings.orderReferenceFormat,
+            options: [
+                { label: 'Random — e.g. RGL-7K3F9Q'|t('handoff-by-roogul'), value: 'random' },
+                { label: 'Incrementing — e.g. RGL-0001'|t('handoff-by-roogul'), value: 'incrementing' },
+            ],
+            errors: settings.getErrors('orderReferenceFormat'),
+            instructions: 'Random hides order volume. Incrementing issues sequential numbers.'|t('handoff-by-roogul'),
+        }) }}
+        <div id="orderReferenceSequenceFields"{% if settings.orderReferenceFormat != 'incrementing' %} class="hidden"{% endif %}>
+            {{ forms.textField({
+                label: 'Starting number'|t('handoff-by-roogul'),
+                id: 'orderReferenceStart',
+                name: 'settings[orderReferenceStart]',
+                value: settings.orderReferenceStart,
+                type: 'number',
+                min: 1,
+                errors: settings.getErrors('orderReferenceStart'),
+                instructions: 'First number to issue. The counter never goes backwards below the last issued order number.'|t('handoff-by-roogul'),
+            }) }}
+            {{ forms.textField({
+                label: 'Minimum digits'|t('handoff-by-roogul'),
+                id: 'orderReferencePadLength',
+                name: 'settings[orderReferencePadLength]',
+                value: settings.orderReferencePadLength,
+                type: 'number',
+                min: 1,
+                max: 10,
+                errors: settings.getErrors('orderReferencePadLength'),
+                instructions: 'Pads incrementing numbers with leading zeros (e.g. 4 turns 1 into 0001). Set to 1 for no padding.'|t('handoff-by-roogul'),
+            }) }}
+        </div>
+        <p class="light">{{ 'Preview:'|t('handoff-by-roogul') }} <code id="orderReferencePreview">{{ settings.orderReferenceFormat == 'incrementing' ? settings.orderReferencePrefix ~ ('%0' ~ settings.orderReferencePadLength ~ 'd')|format(settings.orderReferenceStart) : settings.orderReferencePrefix ~ '7K3F9Q' }}</code></p>
+        {% js %}
+        (function() {
+            const prefixEl = document.getElementById('orderReferencePrefix');
+            const formatEl = document.getElementById('orderReferenceFormat');
+            const startEl = document.getElementById('orderReferenceStart');
+            const padEl = document.getElementById('orderReferencePadLength');
+            const seqWrap = document.getElementById('orderReferenceSequenceFields');
+            const previewEl = document.getElementById('orderReferencePreview');
+            if (!prefixEl || !formatEl || !previewEl) return;
+
+            function update() {
+                const isInc = formatEl.value === 'incrementing';
+                if (seqWrap) seqWrap.classList.toggle('hidden', !isInc);
+                const prefix = prefixEl.value.trim();
+                if (isInc) {
+                    const start = Math.max(1, parseInt(startEl.value, 10) || 1);
+                    const pad = Math.min(10, Math.max(1, parseInt(padEl.value, 10) || 1));
+                    previewEl.textContent = prefix + String(start).padStart(pad, '0');
+                } else {
+                    previewEl.textContent = prefix + '7K3F9Q';
+                }
+            }
+            [prefixEl, formatEl, startEl, padEl].forEach(function(el) {
+                if (el) el.addEventListener('input', update);
+                if (el) el.addEventListener('change', update);
+            });
+            update();
+        })();
+        {% endjs %}
     {% elseif selectedTab == 'downloads' %}
         {% set volumeOptions = [{ label: 'Choose a volume…'|t('handoff-by-roogul'), value: '' }] %}
         {% for volume in volumes %}

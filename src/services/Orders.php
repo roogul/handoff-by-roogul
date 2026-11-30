@@ -8,6 +8,8 @@ use Craft;
 use craft\base\Component;
 use craft\elements\Asset;
 use craft\elements\Entry;
+use craft\helpers\Db;
+use craft\helpers\StringHelper;
 use craft\helpers\UrlHelper;
 use DateTime;
 use DateTimeImmutable;
@@ -356,7 +358,7 @@ class Orders extends Component
         $accepted = $consent->fulfil;
         $order = new Order();
         $order->siteId = Craft::$app->getSites()->getPrimarySite()->id;
-        $order->reference = Reference::generate();
+        $order->reference = $this->nextReference();
         $order->title = $order->reference;
         $order->email = strtolower((string)$session->email);
         $order->stripeCheckoutSessionId = $session->id;
@@ -400,12 +402,71 @@ class Orders extends Component
                 if ($winner) {
                     throw $e;
                 }
-                $order->reference = Reference::generate();
+                $order->reference = $this->nextReference();
                 $order->title = $order->reference;
             }
         }
 
         throw new \RuntimeException('Could not allocate an order reference.');
+    }
+
+    /**
+     * Allocates the next order reference according to plugin settings.
+     *
+     * Must be called inside the fulfilment transaction so the sequence row lock
+     * serialises concurrent webhooks cleanly.
+     */
+    private function nextReference(): string
+    {
+        $settings = Plugin::getInstance()->getSettings();
+        $prefix = $settings->orderReferencePrefix;
+
+        if ($settings->orderReferenceFormat !== Reference::FORMAT_INCREMENTING) {
+            return Reference::generate($prefix);
+        }
+
+        $next = $this->nextSequenceNumber($settings->orderReferenceStart);
+
+        return Reference::formatSequence($next, $prefix, $settings->orderReferencePadLength);
+    }
+
+    private function nextSequenceNumber(int $start): int
+    {
+        $db = Craft::$app->getDb();
+        $handle = 'default';
+        $now = Db::prepareDateForDb(new DateTime());
+
+        $current = $db->createCommand(
+            'SELECT [[lastNumber]] FROM {{%shop_order_sequences}} WHERE [[handle]] = :handle FOR UPDATE',
+            [':handle' => $handle],
+        )->queryScalar();
+
+        if ($current === false) {
+            try {
+                $db->createCommand()->insert('{{%shop_order_sequences}}', [
+                    'handle' => $handle,
+                    'lastNumber' => 0,
+                    'dateCreated' => $now,
+                    'dateUpdated' => $now,
+                    'uid' => StringHelper::UUID(),
+                ])->execute();
+            } catch (IntegrityException) {
+                // Another transaction created the row first; lock and read it below.
+            }
+            $current = $db->createCommand(
+                'SELECT [[lastNumber]] FROM {{%shop_order_sequences}} WHERE [[handle]] = :handle FOR UPDATE',
+                [':handle' => $handle],
+            )->queryScalar();
+        }
+
+        $next = max((int)$current + 1, max(1, $start));
+        $db->createCommand()->update(
+            '{{%shop_order_sequences}}',
+            ['lastNumber' => $next, 'dateUpdated' => $now],
+            ['handle' => $handle],
+        )->execute();
+
+        return $next;
     }
 
     /** @param list<int> $fileIds */

@@ -76,6 +76,12 @@ class SettingsController extends Controller
         if (isset($posted['defaultDownloadExpiryDays'])) {
             $posted['defaultDownloadExpiryDays'] = (int)$posted['defaultDownloadExpiryDays'];
         }
+        if (isset($posted['orderReferenceStart']) && $posted['orderReferenceStart'] !== '') {
+            $posted['orderReferenceStart'] = (int)$posted['orderReferenceStart'];
+        }
+        if (isset($posted['orderReferencePadLength']) && $posted['orderReferencePadLength'] !== '') {
+            $posted['orderReferencePadLength'] = (int)$posted['orderReferencePadLength'];
+        }
         $settings->setAttributes($posted, false);
 
         if (!$settings->validate() || !Craft::$app->getPlugins()->savePluginSettings($plugin, $settings->toArray())) {

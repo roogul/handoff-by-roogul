@@ -16,7 +16,7 @@ class Install extends Migration
         if (!$this->db->tableExists('{{%shop_orders}}')) {
             $this->createTable('{{%shop_orders}}', [
                 'id' => $this->integer()->notNull(),
-                'reference' => $this->string(16)->notNull(),
+                'reference' => $this->string(32)->notNull(),
                 'email' => $this->string()->notNull(),
                 'stripeCheckoutSessionId' => $this->string()->notNull(),
                 'stripePaymentIntentId' => $this->string(),
@@ -75,6 +75,18 @@ class Install extends Migration
             ]);
             $this->createIndex(null, '{{%shop_ad_contexts}}', ['stripeCheckoutSessionId'], true);
             $this->createIndex(null, '{{%shop_ad_contexts}}', ['dateCreated']);
+        }
+
+        if (!$this->db->tableExists('{{%shop_order_sequences}}')) {
+            $this->createTable('{{%shop_order_sequences}}', [
+                'id' => $this->primaryKey(),
+                'handle' => $this->string(32)->notNull(),
+                'lastNumber' => $this->bigInteger()->notNull()->defaultValue(0),
+                'dateCreated' => $this->dateTime()->notNull(),
+                'dateUpdated' => $this->dateTime()->notNull(),
+                'uid' => $this->uid(),
+            ]);
+            $this->createIndex(null, '{{%shop_order_sequences}}', ['handle'], true);
         }
 
         if (!$this->db->tableExists('{{%shop_ad_events}}')) {
@@ -220,6 +232,7 @@ class Install extends Migration
     {
         $this->dropTableIfExists('{{%shop_ad_events}}');
         $this->dropTableIfExists('{{%shop_ad_contexts}}');
+        $this->dropTableIfExists('{{%shop_order_sequences}}');
         $this->dropTableIfExists('{{%shop_downloads}}');
         $this->dropTableIfExists('{{%shop_order_lines}}');
         $this->dropTableIfExists('{{%shop_orders}}');

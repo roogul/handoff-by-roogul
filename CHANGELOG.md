@@ -1,5 +1,9 @@
 # Release Notes for Handoff by ROOGUL
 
+## 1.2.2 - 2026-11-30
+
+- **Configurable order numbers.** Under **Settings → Checkout**, admins can now set a custom order number prefix (or leave it blank) and choose between **Random** (default, e.g. `RGL-7K3F9Q`) and **Incrementing** (e.g. `JP-0001`) with a configurable starting number and zero-padding. Incrementing numbers use a locked database sequence (`shop_order_sequences`) and widen `shop_orders.reference` to 32 characters. **Run migrations after updating.** Existing orders are unchanged.
+
 ## 1.2.1 - 2026-11-30
 
 - **Fixed delivery emails failing with MySQL error 1366 (`Incorrect string value`) on `accessTokenCipher` / `tokenCipher`.** `Secret::seal()` now base64-encodes ciphertext before storing it in `utf8mb4` `text` columns, and `Secret::open()` decodes it on read (falling back to `null` for any unreadable value so resend issues fresh links cleanly). No migration required.

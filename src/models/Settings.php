@@ -9,6 +9,7 @@ use craft\base\Model;
 use craft\helpers\App;
 use craft\models\Volume;
 use roogul\handoff\domain\ConsentCopy;
+use roogul\handoff\domain\Reference;
 
 class Settings extends Model
 {
@@ -19,6 +20,14 @@ class Settings extends Model
     public bool $allowPromotionCodes = true;
     /** Show the upsell offer step before checkout when buyers check out from the cart. */
     public bool $cartOfferStep = true;
+    /** Prefix prepended to new order references (e.g. RGL-, JP-, or blank). */
+    public string $orderReferencePrefix = Reference::DEFAULT_PREFIX;
+    /** 'random' (e.g. RGL-7K3F9Q) or 'incrementing' (e.g. RGL-0001). */
+    public string $orderReferenceFormat = Reference::FORMAT_RANDOM;
+    /** First number used when orderReferenceFormat is 'incrementing'. */
+    public int $orderReferenceStart = 1;
+    /** Minimum digits for incrementing order numbers (zero-padded). */
+    public int $orderReferencePadLength = Reference::DEFAULT_PAD_LENGTH;
     public string $successTemplate = 'handoff/thanks';
     public ?string $privateVolumeUid = null;
     public int $defaultDownloadLimit = 5;
@@ -90,6 +99,16 @@ class Settings extends Model
                 'adsGa4Enabled',
             ], 'boolean'],
             [['defaultDownloadLimit', 'defaultDownloadExpiryDays', 'consentTextVersion'], 'integer', 'min' => 1],
+            [['orderReferenceFormat'], 'in', 'range' => [Reference::FORMAT_RANDOM, Reference::FORMAT_INCREMENTING]],
+            [['orderReferencePrefix'], 'string', 'max' => Reference::MAX_PREFIX_LENGTH],
+            [
+                ['orderReferencePrefix'],
+                'match',
+                'pattern' => '/^[A-Za-z0-9_-]*$/',
+                'message' => 'Use letters, numbers, hyphens, or underscores (or leave blank).',
+            ],
+            [['orderReferenceStart'], 'integer', 'min' => 1, 'max' => 999999999],
+            [['orderReferencePadLength'], 'integer', 'min' => Reference::MIN_PAD_LENGTH, 'max' => Reference::MAX_PAD_LENGTH],
             [['successTemplate', 'consentText'], 'required'],
             [['consentText'], 'string', 'max' => 1000],
             [['sessionConsentText'], 'required'],
@@ -216,6 +235,7 @@ class Settings extends Model
         $this->consentText = trim($this->consentText);
         $this->sessionConsentText = trim($this->sessionConsentText);
         $this->successTemplate = trim($this->successTemplate);
+        $this->orderReferencePrefix = Reference::normalisePrefix($this->orderReferencePrefix);
         $this->emailFromName = $this->blankToNull($this->emailFromName);
         $this->emailFromAddress = $this->blankToNull($this->emailFromAddress);
         $this->privateVolumeUid = $this->blankToNull($this->privateVolumeUid);
