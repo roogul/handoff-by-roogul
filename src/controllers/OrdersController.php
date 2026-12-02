@@ -18,7 +18,12 @@ use yii\web\Response;
 
 class OrdersController extends Controller
 {
-    protected array|bool|int $allowAnonymous = ['thanks', 'status', 'view', 'resend', 'resend-form'];
+    protected array|bool|int $allowAnonymous = ['thanks', 'status', 'view', 'resend', 'resend-form', 'not-found'];
+
+    public function actionNotFound(): never
+    {
+        throw new NotFoundHttpException();
+    }
 
     public function actionIndex(): Response
     {

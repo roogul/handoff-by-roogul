@@ -116,6 +116,15 @@ class Plugin extends BasePlugin
             $event->rules[$prefix . '/orders/<token:[A-Za-z0-9_-]+>/download/<grantId:\d+>'] = 'handoff-by-roogul/downloads/order';
             $event->rules[$prefix . '/download/<token:[A-Za-z0-9_-]+>'] = 'handoff-by-roogul/downloads/token';
             $event->rules['handoff-by-roogul/webhook'] = 'handoff-by-roogul/webhook/handle';
+
+            // Stop Craft's direct template routing from serving site override templates under
+            // templates/handoff/ directly (which would render empty without controller data).
+            $blocked = $prefix !== StorefrontRoutes::DEFAULT_PREFIX
+                ? ['thanks', 'offer', 'cart', 'resend', 'order', 'download-denied']
+                : ['order', 'download-denied'];
+            foreach ($blocked as $page) {
+                $event->rules[StorefrontRoutes::DEFAULT_PREFIX . '/' . $page] = 'handoff-by-roogul/orders/not-found';
+            }
         });
         Event::on(CraftVariable::class, CraftVariable::EVENT_INIT, function(Event $event) {
             $event->sender->set('handoff', HandoffVariable::class);

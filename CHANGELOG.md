@@ -1,5 +1,9 @@
 # Release Notes for Handoff by ROOGUL
 
+## 1.2.4 - 2026-12-02
+
+- **Old storefront paths return 404 once the path is changed.** When **Storefront path** is set to something other than `handoff`, the original `/handoff/…` URLs (thanks, offer, cart, resend, and the order and download-denied pages) now return a 404. Previously Craft rendered any matching `templates/handoff/` override directly, so those pages loaded empty of data.
+
 ## 1.2.3 - 2026-11-30
 
 - **Configurable storefront path.** Under **Settings → Checkout**, admins can change the URL prefix for the cart, offer, thanks, resend, order and download pages from `handoff` to something like `shop` or `ecom`. The setting is validated: one word of letters, numbers and hyphens, up to 32 characters, not a reserved Craft or web-server segment, and not the same as an entry section's URL prefix. The plugin's site URL rules and every link it generates (Stripe return URLs, emails, order page, download links) use the new path. Twig templates can use `craft.handoff.url('resend')`. Template names such as `handoff/offer` are unchanged, so template overrides keep working.
