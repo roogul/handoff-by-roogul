@@ -298,6 +298,37 @@
             name: 'settings[resetExpiryOnResend]',
             on: settings.resetExpiryOnResend,
         }) }}
+        <hr>
+        <h2>{{ 'PDF watermarking'|t('handoff-by-roogul') }}</h2>
+        {{ forms.lightswitchField({
+            label: 'Watermark PDF downloads'|t('handoff-by-roogul'),
+            id: 'pdfWatermarkEnabled',
+            name: 'settings[pdfWatermarkEnabled]',
+            on: settings.pdfWatermarkEnabled,
+            instructions: 'Stamps a subtle footer onto every page of downloaded PDFs (up to 15 MB). Can be overridden per product.'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.textField({
+            label: 'Watermark footer text'|t('handoff-by-roogul'),
+            id: 'pdfWatermarkText',
+            name: 'settings[pdfWatermarkText]',
+            value: settings.pdfWatermarkText,
+            maxlength: 160,
+            placeholder: 'Licensed to order {orderReference}',
+            errors: settings.getErrors('pdfWatermarkText'),
+            instructions: 'Use {orderReference} to insert the buyer’s order number. Can be overridden per product.'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.selectField({
+            label: 'Watermark position'|t('handoff-by-roogul'),
+            id: 'pdfWatermarkPosition',
+            name: 'settings[pdfWatermarkPosition]',
+            value: settings.pdfWatermarkPosition,
+            options: [
+                { label: 'Footer (bottom margin)'|t('handoff-by-roogul'), value: 'footer' },
+                { label: 'Header (top margin)'|t('handoff-by-roogul'), value: 'header' },
+                { label: 'Diagonal (across the page, 75% opacity)'|t('handoff-by-roogul'), value: 'diagonal' },
+            ],
+            instructions: 'Diagonal is harder to crop out than a margin footer. It applies to every watermarked PDF.'|t('handoff-by-roogul'),
+        }) }}
     {% elseif selectedTab == 'consent' %}
         <p class="warning">{{ 'This is not legal advice. You are responsible for your own terms. Set the Terms of Service URL in Stripe before selling.'|t('handoff-by-roogul') }}</p>
         {{ forms.textareaField({

@@ -32,10 +32,12 @@ use roogul\handoff\services\Ads;
 use roogul\handoff\services\Cart;
 use roogul\handoff\services\Checkout;
 use roogul\handoff\services\Crm;
+use roogul\handoff\services\Discounts;
 use roogul\handoff\services\Downloads;
 use roogul\handoff\services\Health;
 use roogul\handoff\services\Mailer;
 use roogul\handoff\services\Orders;
+use roogul\handoff\services\PdfWatermark;
 use roogul\handoff\services\Products;
 use roogul\handoff\services\Webhooks;
 use roogul\handoff\variables\HandoffVariable;
@@ -52,11 +54,13 @@ use yii\base\Event;
  * @property Health $health
  * @property Crm $crm
  * @property Ads $ads
+ * @property Discounts $discounts
+ * @property PdfWatermark $pdfWatermark
  * @method Settings getSettings()
  */
 class Plugin extends BasePlugin
 {
-    public string $schemaVersion = '1.8.0';
+    public string $schemaVersion = '1.9.0';
     public bool $hasCpSettings = true;
     public bool $hasCpSection = true;
 
@@ -74,6 +78,8 @@ class Plugin extends BasePlugin
                 'health' => Health::class,
                 'crm' => Crm::class,
                 'ads' => Ads::class,
+                'discounts' => Discounts::class,
+                'pdfWatermark' => PdfWatermark::class,
             ],
         ];
     }
@@ -102,6 +108,9 @@ class Plugin extends BasePlugin
             $event->rules['handoff-by-roogul'] = 'handoff-by-roogul/orders/index';
             $event->rules['handoff-by-roogul/orders'] = 'handoff-by-roogul/orders/index';
             $event->rules['handoff-by-roogul/orders/<orderId:\d+>'] = 'handoff-by-roogul/orders/edit';
+            $event->rules['handoff-by-roogul/discounts'] = 'handoff-by-roogul/discounts/index';
+            $event->rules['handoff-by-roogul/discounts/new'] = 'handoff-by-roogul/discounts/edit';
+            $event->rules['handoff-by-roogul/discounts/<discountId:\d+>'] = 'handoff-by-roogul/discounts/edit';
             $event->rules['handoff-by-roogul/settings'] = 'handoff-by-roogul/settings/edit';
             $event->rules['handoff-by-roogul/settings/<tab:[a-z]+>'] = 'handoff-by-roogul/settings/edit';
         });
@@ -356,6 +365,10 @@ class Plugin extends BasePlugin
             ];
         }
         if ($settings) {
+            $item['subnav']['discounts'] = [
+                'label' => Craft::t('handoff-by-roogul', 'Discounts'),
+                'url' => 'handoff-by-roogul/discounts',
+            ];
             $item['subnav']['settings'] = [
                 'label' => Craft::t('handoff-by-roogul', 'Settings'),
                 'url' => 'handoff-by-roogul/settings',

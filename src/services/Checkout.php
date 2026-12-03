@@ -190,6 +190,8 @@ class Checkout extends Component
         // Ad conversions need the buyer's marketing consent. Read it now, while the browser is here.
         $adContext = Plugin::getInstance()->ads->contextForCheckout();
 
+        $discount = Plugin::getInstance()->discounts->bestForEntries($entries, $upsells);
+
         $request = new CheckoutRequest(
             lines: $lines,
             entryId: (int)$primary->id,
@@ -202,6 +204,7 @@ class Checkout extends Component
             marketingOptIn: $optIn,
             adConsent: $adContext->consent,
             adConsentAt: $adContext->consentAt,
+            stripeCouponId: $discount?->stripeCouponId,
         );
 
         $params = (new CheckoutSessionBuilder())->params($request);

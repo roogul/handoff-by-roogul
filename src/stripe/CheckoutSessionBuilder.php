@@ -57,7 +57,12 @@ final class CheckoutSessionBuilder
             ],
         ];
 
-        if ($request->allowPromotionCodes) {
+        // Stripe does not allow discounts and allow_promotion_codes on the same Checkout Session.
+        if ($request->stripeCouponId !== null && $request->stripeCouponId !== '') {
+            $params['discounts'] = [
+                ['coupon' => $request->stripeCouponId],
+            ];
+        } elseif ($request->allowPromotionCodes) {
             $params['allow_promotion_codes'] = true;
         }
 

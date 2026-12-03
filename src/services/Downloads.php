@@ -18,6 +18,7 @@ use roogul\handoff\domain\Entitlement;
 use roogul\handoff\domain\Secret;
 use roogul\handoff\domain\ThanksGate;
 use roogul\handoff\domain\Token;
+use roogul\handoff\domain\WatermarkText;
 use roogul\handoff\elements\Order;
 use roogul\handoff\errors\DownloadDeniedException;
 use roogul\handoff\models\DigitalProduct;
@@ -278,6 +279,10 @@ class Downloads extends Component
         }
 
         try {
+            $watermarked = $this->tryWatermarkedPdf($asset, $grant, $order);
+            if ($watermarked !== null) {
+                return $watermarked;
+            }
             return $this->streamAsset($asset);
         } catch (DownloadDeniedException $e) {
             throw $e;
@@ -293,6 +298,74 @@ class Downloads extends Component
         Craft::$app->getDb()->createCommand()->update('{{%shop_downloads}}', [
             'downloadCount' => new Expression('GREATEST([[downloadCount]] - 1, 0)'),
         ], ['id' => $grantId])->execute();
+    }
+
+    /** @param array<string, mixed> $grant */
+    private function tryWatermarkedPdf(Asset $asset, array $grant, ?Order $order): ?Response
+    {
+        if ($order === null || strtolower((string)$asset->extension) !== 'pdf') {
+            return null;
+        }
+
+        $settings = Plugin::getInstance()->getSettings();
+        $productMode = WatermarkText::MODE_INHERIT;
+        $productTemplate = null;
+
+        $entryId = (new Query())
+            ->select(['productEntryId'])
+            ->from('{{%shop_order_lines}}')
+            ->where(['id' => $grant['orderLineId'] ?? 0])
+            ->scalar();
+        $productPosition = null;
+        if ($entryId) {
+            $entry = \craft\elements\Entry::find()->id((int)$entryId)->status(null)->one();
+            $product = $entry ? Plugin::getInstance()->products->value($entry) : null;
+            if ($product !== null) {
+                $productMode = $product->pdfWatermarkMode;
+                $productTemplate = $product->pdfWatermarkText;
+                $productPosition = $product->pdfWatermarkPosition;
+            }
+        }
+
+        $template = WatermarkText::resolve(
+            (bool)$settings->pdfWatermarkEnabled,
+            (string)$settings->pdfWatermarkText,
+            $productMode,
+            $productTemplate,
+        );
+        if ($template === null) {
+            return null;
+        }
+
+        $footer = WatermarkText::render($template, (string)$order->reference);
+        $position = WatermarkText::resolvePosition((string)$settings->pdfWatermarkPosition, $productPosition);
+
+        // Key on the asset's identity, not on a temp copy, so repeat downloads hit the same file.
+        $fingerprint = $asset->id . '|' . ($asset->dateModified?->getTimestamp() ?? 0) . '|' . (int)$asset->size;
+        $watermark = Plugin::getInstance()->pdfWatermark;
+        $targetPath = $watermark->cachePathFor((int)$grant['id'], $footer, $position, $fingerprint);
+
+        if (!$watermark->isCached($targetPath)) {
+            $tempPath = $asset->getCopyOfFile();
+            try {
+                $stamped = $watermark->stampToCache($tempPath, $targetPath, $footer, $position);
+            } finally {
+                @unlink($tempPath);
+            }
+            if (!$stamped) {
+                return null;
+            }
+        }
+
+        $stampedPath = $targetPath;
+
+        $response = Craft::$app->getResponse();
+        $response->getHeaders()
+            ->set('Cache-Control', 'private, no-store')
+            ->set('Pragma', 'no-cache')
+            ->set('X-Content-Type-Options', 'nosniff');
+
+        return $response->sendFile($stampedPath, $asset->filename, ['mimeType' => 'application/pdf']);
     }
 
     private function streamAsset(Asset $asset): Response

@@ -23,6 +23,8 @@ final class CheckoutRequest
         public readonly bool $adConsent = false,
         /** Unix seconds from the consent cookie. */
         public readonly ?int $adConsentAt = null,
+        /** Synced Stripe Coupon ID for a matched cart bundle discount. */
+        public readonly ?string $stripeCouponId = null,
     ) {
     }
 

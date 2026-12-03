@@ -1,0 +1,122 @@
+{% extends '_layouts/cp' %}
+{% import '_includes/forms' as forms %}
+
+{% set fullPageForm = true %}
+{% set crumbs = [
+    { label: 'Handoff'|t('handoff-by-roogul'), url: cpUrl('handoff-by-roogul/orders') },
+    { label: 'Discounts'|t('handoff-by-roogul'), url: cpUrl('handoff-by-roogul/discounts') },
+] %}
+
+{% block content %}
+    {{ actionInput('handoff-by-roogul/discounts/save') }}
+    {% if discount.id %}
+        {{ hiddenInput('discountId', discount.id) }}
+    {% endif %}
+    {{ hiddenInput('currency', discount.currency) }}
+
+    {% if discount.lastSyncError %}
+        <div class="pane" style="border-left:3px solid #da5a47;margin-bottom:20px;">
+            <p style="margin:0;"><strong>{{ 'Stripe sync error:'|t('handoff-by-roogul') }}</strong> {{ discount.lastSyncError }}</p>
+        </div>
+    {% endif %}
+
+    {{ forms.textField({
+        label: 'Name'|t('handoff-by-roogul'),
+        instructions: 'Shown to buyers in the cart and on Stripe Checkout (first 40 characters on Stripe).'|t('handoff-by-roogul'),
+        id: 'name',
+        name: 'name',
+        value: discount.name,
+        placeholder: '3-Pack Bundle',
+        required: true,
+        first: true,
+        errors: discount.getErrors('name'),
+    }) }}
+
+    {{ forms.lightswitchField({
+        label: 'Enabled'|t('handoff-by-roogul'),
+        id: 'enabled',
+        name: 'enabled',
+        on: discount.enabled,
+    }) }}
+
+    {{ forms.elementSelectField({
+        label: 'Eligible products'|t('handoff-by-roogul'),
+        instructions: 'Choose which products count toward this bundle. Leave empty to allow any product in the cart.'|t('handoff-by-roogul'),
+        id: 'eligibleEntryIds',
+        name: 'eligibleEntryIds',
+        elementType: 'craft\\elements\\Entry',
+        elements: eligibleElements,
+        selectionLabel: 'Add products'|t('handoff-by-roogul'),
+    }) }}
+
+    {{ forms.textField({
+        label: 'Required quantity'|t('handoff-by-roogul'),
+        instructions: 'Minimum number of distinct eligible products in the cart to trigger this discount.'|t('handoff-by-roogul'),
+        id: 'requiredQuantity',
+        name: 'requiredQuantity',
+        type: 'number',
+        min: 1,
+        max: 50,
+        size: 6,
+        value: discount.requiredQuantity,
+        required: true,
+        errors: discount.getErrors('requiredQuantity'),
+    }) }}
+
+    {{ forms.selectField({
+        label: 'Discount type'|t('handoff-by-roogul'),
+        id: 'discountType',
+        name: 'discountType',
+        value: discount.discountType,
+        options: [
+            { label: 'Percentage (%)'|t('handoff-by-roogul'), value: 'percent' },
+            { label: 'Fixed amount ({currency})'|t('handoff-by-roogul', { currency: currency }), value: 'fixed' },
+        ],
+        toggle: true,
+        targetPrefix: 'discount-type-',
+    }) }}
+
+    <div id="discount-type-percent" class="{{ discount.discountType != 'percent' ? 'hidden' }}">
+        {{ forms.textField({
+            label: 'Percentage off'|t('handoff-by-roogul'),
+            id: 'percentOff',
+            name: 'percentOff',
+            type: 'number',
+            step: '0.01',
+            min: 1,
+            max: 100,
+            size: 10,
+            value: discount.percentOff,
+            placeholder: '20',
+            errors: discount.getErrors('percentOff'),
+        }) }}
+    </div>
+
+    <div id="discount-type-fixed" class="{{ discount.discountType != 'fixed' ? 'hidden' }}">
+        {{ forms.textField({
+            label: 'Amount off ({currency})'|t('handoff-by-roogul', { currency: currency }),
+            id: 'amountOff',
+            name: 'amountOff',
+            type: 'number',
+            step: '0.01',
+            min: '0.01',
+            size: 10,
+            value: discount.amountOffDisplay(),
+            placeholder: '15.00',
+            errors: discount.getErrors('amountOff'),
+        }) }}
+    </div>
+
+    {{ forms.lightswitchField({
+        label: 'Apply to entire cart'|t('handoff-by-roogul'),
+        instructions: 'Off: discount applies only to the eligible products in the cart. On: discount applies to every item in the cart once the required quantity is met.'|t('handoff-by-roogul'),
+        id: 'appliesToAll',
+        name: 'appliesToAll',
+        on: discount.appliesToAll,
+    }) }}
+
+    {% if discount.stripeCouponId %}
+        <hr>
+        <p class="light">{{ 'Synced Stripe Coupon:'|t('handoff-by-roogul') }} <code>{{ discount.stripeCouponId }}</code></p>
+    {% endif %}
+{% endblock %}

@@ -15,6 +15,7 @@ use roogul\handoff\domain\Money;
 use roogul\handoff\domain\ProductKind;
 use roogul\handoff\domain\SaleSchedule;
 use roogul\handoff\domain\UpsellPricing;
+use roogul\handoff\domain\WatermarkText;
 
 /**
  * Value object stored by the Digital Product field.
@@ -34,6 +35,12 @@ class DigitalProduct extends Model
     public string $taxCode = 'txcd_10302000';
     public ?int $downloadLimit = null;
     public ?int $downloadExpiryDays = null;
+    /** inherit | on | off — overrides Settings::$pdfWatermarkEnabled for this product. */
+    public string $pdfWatermarkMode = WatermarkText::MODE_INHERIT;
+    /** Optional footer text override for this product. */
+    public ?string $pdfWatermarkText = null;
+    /** Optional position override (header | footer | diagonal) for this product; null inherits global. */
+    public ?string $pdfWatermarkPosition = null;
     public ?int $offerPrice = null;
     /** @var list<int> */
     public array $upsellEntryIds = [];
@@ -87,6 +94,13 @@ class DigitalProduct extends Model
         $product->taxCode = (string)($value['taxCode'] ?? 'txcd_10302000');
         $product->downloadLimit = self::nullableInt($value['downloadLimit'] ?? null);
         $product->downloadExpiryDays = self::nullableInt($value['downloadExpiryDays'] ?? null);
+        $wmMode = (string)($value['pdfWatermarkMode'] ?? WatermarkText::MODE_INHERIT);
+        $product->pdfWatermarkMode = in_array($wmMode, [WatermarkText::MODE_INHERIT, WatermarkText::MODE_ON, WatermarkText::MODE_OFF], true)
+            ? $wmMode
+            : WatermarkText::MODE_INHERIT;
+        $product->pdfWatermarkText = self::nullableString($value['pdfWatermarkText'] ?? null);
+        $wmPos = strtolower(trim((string)($value['pdfWatermarkPosition'] ?? '')));
+        $product->pdfWatermarkPosition = in_array($wmPos, WatermarkText::POSITIONS, true) ? $wmPos : null;
         $product->offerPrice = self::nullableInt($value['offerPrice'] ?? null);
         $product->upsellEntryIds = self::idList($value['upsells'] ?? $value['upsellEntryIds'] ?? []);
         $product->salePrice = self::nullableInt($value['salePrice'] ?? null);
@@ -152,12 +166,23 @@ class DigitalProduct extends Model
         $product->taxCode = $taxCode !== '' ? $taxCode : 'txcd_10302000';
         $product->downloadLimit = self::postedOptionalInt($posted['downloadLimit'] ?? null);
         $product->downloadExpiryDays = self::postedOptionalInt($posted['downloadExpiryDays'] ?? null);
+        $wmMode = (string)($posted['pdfWatermarkMode'] ?? WatermarkText::MODE_INHERIT);
+        $product->pdfWatermarkMode = in_array($wmMode, [WatermarkText::MODE_INHERIT, WatermarkText::MODE_ON, WatermarkText::MODE_OFF], true)
+            ? $wmMode
+            : WatermarkText::MODE_INHERIT;
+        $wmText = trim((string)($posted['pdfWatermarkText'] ?? ''));
+        $product->pdfWatermarkText = $wmText !== '' ? $wmText : null;
+        $wmPos = strtolower(trim((string)($posted['pdfWatermarkPosition'] ?? '')));
+        $product->pdfWatermarkPosition = in_array($wmPos, WatermarkText::POSITIONS, true) ? $wmPos : null;
 
         if ($product->kind === ProductKind::SESSION) {
             // A session has no files or download settings, so anything posted for them is dropped.
             $product->fileIds = [];
             $product->downloadLimit = null;
             $product->downloadExpiryDays = null;
+            $product->pdfWatermarkMode = WatermarkText::MODE_INHERIT;
+            $product->pdfWatermarkText = null;
+            $product->pdfWatermarkPosition = null;
         }
 
         return $product;
@@ -344,6 +369,9 @@ class DigitalProduct extends Model
             'taxCode' => $this->taxCode,
             'downloadLimit' => $this->downloadLimit,
             'downloadExpiryDays' => $this->downloadExpiryDays,
+            'pdfWatermarkMode' => $this->pdfWatermarkMode,
+            'pdfWatermarkText' => $this->pdfWatermarkText,
+            'pdfWatermarkPosition' => $this->pdfWatermarkPosition,
             'offerPrice' => $this->offerPrice,
             'upsells' => $this->upsellEntryIds,
             'salePrice' => $this->salePrice,

@@ -7,6 +7,7 @@ namespace roogul\handoff\controllers;
 use Craft;
 use craft\web\Controller;
 use roogul\handoff\domain\CartRules;
+use roogul\handoff\domain\Money;
 use roogul\handoff\domain\RateLimit;
 use roogul\handoff\errors\NotPurchasableException;
 use roogul\handoff\Plugin;
@@ -21,12 +22,42 @@ class CartController extends Controller
         $cart = Plugin::getInstance()->cart;
         $sync = $cart->sync();
         $totals = $cart->basketTotals($sync['items']);
+        $discountMatch = Plugin::getInstance()->discounts->bestForEntries($sync['items']);
         $settings = Plugin::getInstance()->getSettings();
+
+        $lineDiscounts = [];
+        if ($discountMatch !== null) {
+            $products = Plugin::getInstance()->products;
+            foreach ($sync['items'] as $item) {
+                $entryId = (int)$item->id;
+                $lineSaving = $discountMatch->lineSavings[$entryId] ?? 0;
+                if ($lineSaving <= 0) {
+                    continue;
+                }
+                $product = $products->value($item);
+                $originalAmount = $product?->effectivePrice();
+                if ($product === null || $originalAmount === null) {
+                    continue;
+                }
+                $lineDiscounts[$entryId] = [
+                    'reason' => $discountMatch->name,
+                    'original' => Money::format($originalAmount, $product->currency),
+                    'discounted' => Money::format(max(0, $originalAmount - $lineSaving), $product->currency),
+                ];
+            }
+        }
 
         return Plugin::getInstance()->renderStorefront('handoff/cart', 'handoff-by-roogul/cart', [
             'items' => $sync['items'],
             'dropped' => $sync['dropped'],
-            'total' => $totals['total'],
+            'subtotal' => $totals['total'],
+            'discount' => $discountMatch ? [
+                'name' => $discountMatch->name,
+                'saving' => Money::format($discountMatch->saving, $discountMatch->currency),
+                'amount' => $discountMatch->saving,
+            ] : null,
+            'lineDiscounts' => $lineDiscounts,
+            'total' => $discountMatch ? Money::format($discountMatch->total, $discountMatch->currency) : $totals['total'],
             'collectMarketingConsent' => (bool)$settings->crmCollectMarketingConsent,
             'marketingConsentLabel' => (string)$settings->crmMarketingConsentLabel,
             'cartUrl' => Plugin::getInstance()->storefrontUrl('cart'),

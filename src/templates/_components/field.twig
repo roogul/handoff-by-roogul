@@ -116,6 +116,40 @@
                     instructions: 'Leave blank to use the plugin default ({n} days).'|t('handoff-by-roogul', { n: settings.defaultDownloadExpiryDays }),
                 }) }}
             </div>
+            <div class="ho-grid">
+                {{ forms.selectField({
+                    label: 'PDF watermark'|t('handoff-by-roogul'),
+                    id: id ~ '-watermark-mode',
+                    name: name ~ '[pdfWatermarkMode]',
+                    value: value.pdfWatermarkMode,
+                    options: [
+                        { label: 'Use global setting ({state})'|t('handoff-by-roogul', { state: settings.pdfWatermarkEnabled ? 'On'|t('handoff-by-roogul') : 'Off'|t('handoff-by-roogul') }), value: 'inherit' },
+                        { label: 'Always watermark PDFs'|t('handoff-by-roogul'), value: 'on' },
+                        { label: 'Do not watermark'|t('handoff-by-roogul'), value: 'off' },
+                    ],
+                }) }}
+                {{ forms.selectField({
+                    label: 'Watermark position'|t('handoff-by-roogul'),
+                    id: id ~ '-watermark-position',
+                    name: name ~ '[pdfWatermarkPosition]',
+                    value: value.pdfWatermarkPosition ?? '',
+                    options: [
+                        { label: 'Use global setting ({pos})'|t('handoff-by-roogul', { pos: settings.pdfWatermarkPosition|capitalize }), value: '' },
+                        { label: 'Footer (bottom margin)'|t('handoff-by-roogul'), value: 'footer' },
+                        { label: 'Header (top margin)'|t('handoff-by-roogul'), value: 'header' },
+                        { label: 'Diagonal (across the page, 75% opacity)'|t('handoff-by-roogul'), value: 'diagonal' },
+                    ],
+                }) }}
+            </div>
+            {{ forms.textField({
+                label: 'Watermark text'|t('handoff-by-roogul'),
+                id: id ~ '-watermark-text',
+                name: name ~ '[pdfWatermarkText]',
+                value: value.pdfWatermarkText,
+                maxlength: 160,
+                placeholder: settings.pdfWatermarkText,
+                instructions: 'Leave blank to use the global watermark text. Supports {orderReference}.'|t('handoff-by-roogul'),
+            }) }}
         </div>
 
         <div data-product-kind="session"{% if not isSession %} hidden{% endif %}>

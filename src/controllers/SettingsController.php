@@ -58,6 +58,7 @@ class SettingsController extends Controller
         }
         if ($tab === 'downloads') {
             $posted['resetExpiryOnResend'] = (bool)($posted['resetExpiryOnResend'] ?? false);
+            $posted['pdfWatermarkEnabled'] = (bool)($posted['pdfWatermarkEnabled'] ?? false);
         }
         if ($tab === 'crm') {
             $posted['crmBrevoEnabled'] = (bool)($posted['crmBrevoEnabled'] ?? false);

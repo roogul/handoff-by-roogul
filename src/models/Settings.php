@@ -11,6 +11,7 @@ use craft\models\Volume;
 use roogul\handoff\domain\ConsentCopy;
 use roogul\handoff\domain\Reference;
 use roogul\handoff\domain\StorefrontRoutes;
+use roogul\handoff\domain\WatermarkText;
 
 class Settings extends Model
 {
@@ -37,6 +38,10 @@ class Settings extends Model
     public int $defaultDownloadExpiryDays = 30;
     public string $partialRefundBehavior = 'keep';
     public bool $resetExpiryOnResend = false;
+    public bool $pdfWatermarkEnabled = false;
+    public string $pdfWatermarkText = WatermarkText::DEFAULT_TEMPLATE;
+    /** header | footer | diagonal */
+    public string $pdfWatermarkPosition = WatermarkText::POSITION_FOOTER;
     public string $consentText = ConsentCopy::DEFAULT_TEXT;
     /** Terms acceptance shown when a checkout contains sessions instead of downloads. */
     public string $sessionConsentText = ConsentCopy::SESSION_TEXT;
@@ -93,6 +98,7 @@ class Settings extends Model
                 'allowPromotionCodes',
                 'cartOfferStep',
                 'resetExpiryOnResend',
+                'pdfWatermarkEnabled',
                 'crmBrevoEnabled',
                 'crmGhlEnabled',
                 'crmGhlCreateOpportunity',
@@ -103,6 +109,8 @@ class Settings extends Model
             ], 'boolean'],
             [['defaultDownloadLimit', 'defaultDownloadExpiryDays', 'consentTextVersion'], 'integer', 'min' => 1],
             [['storefrontRoutePrefix'], 'validateStorefrontRoutePrefix'],
+            [['pdfWatermarkText'], 'validatePdfWatermarkText'],
+            [['pdfWatermarkPosition'], 'in', 'range' => WatermarkText::POSITIONS],
             [['orderReferenceFormat'], 'in', 'range' => [Reference::FORMAT_RANDOM, Reference::FORMAT_INCREMENTING]],
             [['orderReferencePrefix'], 'string', 'max' => Reference::MAX_PREFIX_LENGTH],
             [
@@ -182,6 +190,14 @@ class Settings extends Model
         }
         if (StorefrontRoutes::collidesWithUriFormats($prefix, $uriFormats)) {
             $this->addError($attribute, Craft::t('handoff-by-roogul', '“{prefix}” is already used by an entry section. Choose another path.', ['prefix' => $prefix]));
+        }
+    }
+
+    public function validatePdfWatermarkText(string $attribute): void
+    {
+        $error = WatermarkText::validate((string)$this->$attribute);
+        if ($error !== null) {
+            $this->addError($attribute, Craft::t('handoff-by-roogul', $error));
         }
     }
 

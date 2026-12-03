@@ -1,0 +1,79 @@
+{% extends '_layouts/cp' %}
+
+{% set crumbs = [
+    { label: 'Handoff'|t('handoff-by-roogul'), url: cpUrl('handoff-by-roogul/orders') },
+    { label: 'Discounts'|t('handoff-by-roogul'), url: cpUrl('handoff-by-roogul/discounts') },
+] %}
+
+{% block actionButton %}
+    <a href="{{ cpUrl('handoff-by-roogul/discounts/new') }}" class="btn submit add icon">{{ 'New discount'|t('handoff-by-roogul') }}</a>
+{% endblock %}
+
+{% block content %}
+    <p class="light">{{ 'Bundle and multi-buy discounts apply automatically in the cart and at Stripe Checkout. When a cart matches more than one rule, the highest saving is applied.'|t('handoff-by-roogul') }}</p>
+
+    {% if discounts|length %}
+        <table class="data fullwidth" style="margin-top:16px;">
+            <thead>
+                <tr>
+                    <th>{{ 'Name'|t('handoff-by-roogul') }}</th>
+                    <th>{{ 'Status'|t('handoff-by-roogul') }}</th>
+                    <th>{{ 'Rule'|t('handoff-by-roogul') }}</th>
+                    <th>{{ 'Applies to'|t('handoff-by-roogul') }}</th>
+                    <th>{{ 'Stripe'|t('handoff-by-roogul') }}</th>
+                    <th class="thin"></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for discount in discounts %}
+                    <tr>
+                        <td>
+                            <a href="{{ cpUrl('handoff-by-roogul/discounts/' ~ discount.id) }}"><strong>{{ discount.name }}</strong></a>
+                        </td>
+                        <td>
+                            {% if discount.enabled %}
+                                <span class="status green"></span>{{ 'Enabled'|t('handoff-by-roogul') }}
+                            {% else %}
+                                <span class="status"></span>{{ 'Disabled'|t('handoff-by-roogul') }}
+                            {% endif %}
+                        </td>
+                        <td>
+                            {{ '{qty}+ items → {value}'|t('handoff-by-roogul', {
+                                qty: discount.requiredQuantity,
+                                value: discount.formattedValue(),
+                            }) }}
+                            {% if discount.eligibleEntryIds|length %}
+                                <span class="light">({{ '{count} products'|t('handoff-by-roogul', { count: discount.eligibleEntryIds|length }) }})</span>
+                            {% else %}
+                                <span class="light">({{ 'any product'|t('handoff-by-roogul') }})</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {{ discount.appliesToAll ? 'Entire cart'|t('handoff-by-roogul') : 'Eligible products only'|t('handoff-by-roogul') }}
+                        </td>
+                        <td>
+                            {% if discount.lastSyncError %}
+                                <span class="status red"></span>{{ 'Sync error'|t('handoff-by-roogul') }}
+                            {% elseif discount.stripeCouponId %}
+                                <span class="status green"></span><code>{{ discount.stripeCouponId }}</code>
+                            {% else %}
+                                <span class="status"></span>{{ 'Not synced'|t('handoff-by-roogul') }}
+                            {% endif %}
+                        </td>
+                        <td class="thin">
+                            <form method="post" action="{{ actionUrl('handoff-by-roogul/discounts/delete') }}" onsubmit="return confirm('{{ 'Delete this discount? Existing orders are not affected.'|t('handoff-by-roogul')|e('js') }}');">
+                                {{ csrfInput() }}
+                                {{ hiddenInput('id', discount.id) }}
+                                <button type="submit" class="delete icon" title="{{ 'Delete'|t('handoff-by-roogul') }}" aria-label="{{ 'Delete'|t('handoff-by-roogul') }}"></button>
+                            </form>
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    {% else %}
+        <div class="zilch" style="margin-top:24px;">
+            <p>{{ 'No cart discounts yet.'|t('handoff-by-roogul') }}</p>
+        </div>
+    {% endif %}
+{% endblock %}

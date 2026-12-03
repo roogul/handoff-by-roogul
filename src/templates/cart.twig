@@ -44,7 +44,18 @@
                                     <button type="submit" class="ho-link">{{ 'Remove'|t('handoff-by-roogul') }}</button>
                                 </form>
                             </div>
-                            <div class="ho-table__amount">{{ craft.handoff.price(item) }}</div>
+                            {% set lineDiscount = lineDiscounts[item.id] ?? null %}
+                            {% if lineDiscount %}
+                                <div class="ho-table__pricing">
+                                    <span class="ho-discount-reason">{{ lineDiscount.reason }}</span>
+                                    <span class="ho-table__prices">
+                                        <del class="ho-price-original">{{ lineDiscount.original }}</del>
+                                        <span class="ho-price-discounted">{{ lineDiscount.discounted }}</span>
+                                    </span>
+                                </div>
+                            {% else %}
+                                <div class="ho-table__amount">{{ craft.handoff.price(item) }}</div>
+                            {% endif %}
                         </div>
                     {% endfor %}
                 </div>

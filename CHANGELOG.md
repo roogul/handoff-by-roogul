@@ -1,5 +1,11 @@
 # Release Notes for Handoff by ROOGUL
 
+## 1.3.0 - 2026-12-03
+
+- **Cart bundle discounts.** New **Discounts** section in Handoff's CP navigation. Admins can create multi-buy / bundle rules specifying eligible products (or any product), required quantity, discount type (percentage or fixed amount), and whether the discount applies to eligible products only or the entire cart.
+- Rules sync automatically to Stripe Coupons on save (with `applies_to.products` when scoped to eligible products) and apply automatically in the cart and at Stripe Checkout. When multiple rules match a cart, the highest saving is applied. **Run migrations after updating** (`shop_discounts` table).
+- **Optional PDF watermarking.** Under **Settings → Downloads**, admins can enable PDF watermarking, set the watermark text (supporting `{orderReference}`), and choose the layout: footer, header, or a diagonal across the page at 75% opacity. All three (on/off, layout, and text) can be overridden per product on the Digital Product field. Watermarked PDFs are stamped on demand via FPDI/FPDF (up to 15 MB) and cached in Craft's runtime directory for 7 days; unsupported or oversized PDFs fall back cleanly to the original file.
+
 ## 1.2.4 - 2026-12-02
 
 - **Old storefront paths return 404 once the path is changed.** When **Storefront path** is set to something other than `handoff`, the original `/handoff/…` URLs (thanks, offer, cart, resend, and the order and download-denied pages) now return a 404. Previously Craft rendered any matching `templates/handoff/` override directly, so those pages loaded empty of data.
