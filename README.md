@@ -260,7 +260,7 @@ Phone numbers and names are not collected by Checkout, so they are not sent. The
 
 ## Production and high volume
 
-The plugin was load-tested at well over 100 paid orders a minute on a single MySQL 8 server (see the 1.3.1 release notes). Fulfilment itself is not the bottleneck. These settings are.
+The plugin was load-tested at well over 100 paid orders a minute on a single MySQL 8 server (see the 1.4.0 release notes). Fulfilment itself is not the bottleneck. These settings are.
 
 - **Run a queue worker.** Delivery emails, CRM sync, ad conversions, admin alerts and search indexing all run in Craft's queue. Craft only runs the queue automatically when someone loads a control panel page, and a webhook response never triggers it. Run `php craft queue/listen` under a process manager (systemd, Supervisor, or your host's worker feature) and set `runQueueAutomatically` to `false`. Each order adds about 4–6 jobs. One worker handles hundreds of orders a minute, but add a second one so a slow SMTP or CRM call never holds up delivery emails. Admin alerts run at a lower priority than customer emails.
 - **Tell Craft which proxy headers to trust.** Rate limits are per client IP, using Craft's `Request::getUserIP()`. Behind a CDN or load balancer, set Craft's `ipHeaders` (for example `['CF-Connecting-IP']` on Cloudflare) and `trustedHosts` (your proxy's addresses). Otherwise either every buyer shares the proxy's IP, or anyone can pick their own IP with an `X-Forwarded-For` or `Client-IP` header.

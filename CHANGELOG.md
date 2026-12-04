@@ -1,6 +1,6 @@
 # Release Notes for Handoff by ROOGUL
 
-## 1.3.1 - 2026-12-04
+## 1.4.0 - 2026-12-04
 
 Security and throughput release. **Run migrations after updating.** Run a queue worker in production (see README → Production and high volume).
 
