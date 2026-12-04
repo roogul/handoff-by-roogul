@@ -10,6 +10,7 @@ use craft\db\ActiveRecord;
  * @property int $id
  * @property string $stripeEventId
  * @property string $type
+ * @property string|null $claimedAt
  * @property string|null $processedAt
  * @property string|null $error
  */

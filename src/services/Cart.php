@@ -11,7 +11,9 @@ use roogul\handoff\domain\CartRules;
 use roogul\handoff\domain\Money;
 use roogul\handoff\domain\OfferSelection;
 use roogul\handoff\domain\ProductKind;
+use roogul\handoff\domain\ThanksAccess;
 use roogul\handoff\Plugin;
+use yii\web\Cookie;
 
 /**
  * A per-browser cart, held in the Craft session. There are no customer accounts, so nothing
@@ -24,6 +26,8 @@ class Cart extends Component
 {
     private const SESSION_KEY = 'handoff-by-roogul:cart';
     private const PENDING_KEY = 'handoff-by-roogul:cart-pending';
+    /** Signed (Craft cookie validation), HttpOnly, one day. Holds session ID => claim time. */
+    private const THANKS_COOKIE = 'handoff_thanks';
 
     /** @return list<int> */
     public function ids(): array
@@ -70,32 +74,96 @@ class Cart extends Component
      * Loads the cart's entries, keeps only those still purchasable and removes the rest from
      * the cart. Call this before showing the cart or starting a checkout.
      *
-     * @return array{items: list<Entry>, dropped: int}
+     * Items whose Stripe Prices are still catching up with a price edit stay in the cart, but
+     * are returned in `pendingItems` rather than `items` and counted in `pending`. Show them so
+     * the buyer can remove them, and don't start a checkout while `pending` is above zero.
+     * A product stays pending for at most Products::PRICE_SYNC_GRACE_SECONDS after its last
+     * save; after that it counts as unavailable and is dropped.
+     *
+     * @return array{items: list<Entry>, pendingItems: list<Entry>, dropped: int, pending: int}
      */
     public function sync(): array
     {
         $ids = $this->ids();
+        $products = Plugin::getInstance()->products;
         $items = [];
-        $purchasable = [];
+        $pendingItems = [];
+        $keep = [];
         foreach ($ids as $id) {
             $entry = $this->findLive($id);
-            if ($entry !== null && Plugin::getInstance()->products->isPurchasable($entry)) {
+            $state = $entry !== null ? $products->purchasability($entry) : Products::UNAVAILABLE;
+            if ($state === Products::PURCHASABLE) {
                 $items[(int)$id] = $entry;
-                $purchasable[] = (int)$id;
+                $keep[] = (int)$id;
+            } elseif ($state === Products::PRICE_SYNC_PENDING) {
+                $pendingItems[(int)$id] = $entry;
+                $keep[] = (int)$id;
             }
         }
 
-        $partition = CartRules::partition($ids, $purchasable);
+        $partition = CartRules::partition($ids, $keep);
         if ($partition['dropped'] !== []) {
             $this->save($partition['kept']);
         }
 
         $ordered = [];
+        $orderedPending = [];
         foreach ($partition['kept'] as $id) {
-            $ordered[] = $items[$id];
+            if (isset($items[$id])) {
+                $ordered[] = $items[$id];
+            } elseif (isset($pendingItems[$id])) {
+                $orderedPending[] = $pendingItems[$id];
+            }
         }
 
-        return ['items' => $ordered, 'dropped' => count($partition['dropped'])];
+        return [
+            'items' => $ordered,
+            'pendingItems' => $orderedPending,
+            'dropped' => count($partition['dropped']),
+            'pending' => count($orderedPending),
+        ];
+    }
+
+    /**
+     * Why a checkout can't start with this cart, or null when it can.
+     *
+     * Dropped items are reported first: sync() has already removed them from the cart, so the
+     * next page won't mention them. Pending items stay in the cart, so the cart page shows them
+     * again; the message names them for templates that don't list `pendingItems`.
+     *
+     * @param array{items: list<Entry>, pendingItems: list<Entry>, dropped: int, pending: int} $sync
+     */
+    public function checkoutRefusal(array $sync): ?string
+    {
+        if ($sync['dropped'] > 0) {
+            return Craft::t(
+                'handoff-by-roogul',
+                'Some items are no longer available and have been removed from your cart. Check your cart and try again.',
+            );
+        }
+        if ($sync['pending'] > 0) {
+            $titles = array_map(static fn(Entry $entry) => '“' . $entry->title . '”', array_slice($sync['pendingItems'], 0, 3));
+            $more = $sync['pending'] - count($titles);
+
+            // Removing them only helps when something else in the cart can be bought.
+            $message = $sync['items'] === []
+                ? 'Prices for {items} are being updated. Try again in a moment.'
+                : 'Prices for {items} are being updated. Try again in a moment, or remove {count, plural, =1{it} other{them}} from your cart to check out now.';
+
+            return Craft::t(
+                'handoff-by-roogul',
+                $message,
+                [
+                    'items' => implode(', ', $titles) . ($more > 0 ? ' ' . Craft::t('handoff-by-roogul', 'and {count} more', ['count' => $more]) : ''),
+                    'count' => $sync['pending'],
+                ],
+            );
+        }
+        if ($sync['items'] === []) {
+            return Craft::t('handoff-by-roogul', 'Your cart is empty.');
+        }
+
+        return null;
     }
 
     /**
@@ -176,6 +244,44 @@ class Cart extends Component
         $pending = $session->get(self::PENDING_KEY, []);
         $pending = CartRules::rememberCheckout(is_array($pending) ? $pending : [], $stripeSessionId, $entryIds);
         $session->set(self::PENDING_KEY, $pending);
+    }
+
+    /**
+     * Returns when this browser proved it started the given Checkout Session, or null.
+     *
+     * Must run before forgetCheckout(): the first thanks visit turns the pending-checkout entry
+     * into a time-limited claim, so later reloads of the same thanks page keep working.
+     */
+    public function claimThanks(string $stripeSessionId): ?int
+    {
+        $now = time();
+        $claims = $this->thanksClaims($now);
+        $pending = Craft::$app->getSession()->get(self::PENDING_KEY, []);
+        if (is_array($pending) && isset($pending[$stripeSessionId]) && !isset($claims[$stripeSessionId])) {
+            $claims = ThanksAccess::remember($claims, $stripeSessionId, $now);
+            Craft::$app->getResponse()->getCookies()->add(new Cookie(Craft::cookieConfig([
+                'name' => self::THANKS_COOKIE,
+                'value' => $claims,
+                'expire' => $now + ThanksAccess::BROWSER_SECONDS,
+            ])));
+        }
+
+        return $claims[$stripeSessionId] ?? null;
+    }
+
+    /**
+     * When this browser claimed the given Checkout Session, without recording anything.
+     * Reads only the claim cookie, so it doesn't start a PHP session.
+     */
+    public function thanksClaimedAt(string $stripeSessionId): ?int
+    {
+        return $this->thanksClaims(time())[$stripeSessionId] ?? null;
+    }
+
+    /** @return array<string, int> */
+    private function thanksClaims(int $now): array
+    {
+        return ThanksAccess::claims(Craft::$app->getRequest()->getCookies()->getValue(self::THANKS_COOKIE), $now);
     }
 
     /**

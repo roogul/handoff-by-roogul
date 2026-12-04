@@ -7,6 +7,7 @@ namespace roogul\handoff\services;
 use Craft;
 use craft\base\Component;
 use craft\helpers\App;
+use craft\helpers\Queue as QueueHelper;
 use craft\helpers\UrlHelper;
 use craft\web\View;
 use roogul\handoff\domain\Money;
@@ -37,11 +38,23 @@ class Mailer extends Component
         ]));
     }
 
-    public function deliverOrderEmail(int $orderId, bool $resend, bool $rotate): void
+    /**
+     * @param bool $linksIssued Set to true once the links are issued (rotated or recovered), so a
+     *     caller that retries after a send failure knows not to rotate them again.
+     */
+    public function deliverOrderEmail(int $orderId, bool $resend, bool $rotate, bool &$linksIssued = false): void
     {
+        $linksIssued = false;
         $order = Order::find()->id($orderId)->status(null)->one();
         if (!$order instanceof Order || $order->email === null || $order->email === '') {
             return;
+        }
+
+        // A first delivery never needs new links once some have been issued: a duplicate job
+        // (a webhook retry after a crash) or a resend got there first. Reuse them, so the links
+        // the buyer already has keep working.
+        if (!$resend && $order->accessTokenCipher !== null && $order->accessTokenCipher !== '') {
+            $rotate = false;
         }
 
         $settings = Plugin::getInstance()->getSettings();
@@ -50,7 +63,26 @@ class Mailer extends Component
             $resend && $settings->resetExpiryOnResend,
             $rotate,
         );
-        $this->sendOrderEmail($orderId, $order->email, $resend, $links['orderUrl'], $links['files']);
+        $linksIssued = true;
+        $files = $links['files'];
+        if (!$resend) {
+            // Leave out downloads revoked since the order was placed (a partial refund under the
+            // "revoke" setting, or a revoke in the control panel): their links would only fail.
+            $revoked = [];
+            foreach (Plugin::getInstance()->downloads->grantsForOrder($orderId) as $grant) {
+                if ($grant['revokedAt'] !== null) {
+                    $revoked[(int)$grant['id']] = true;
+                }
+            }
+            if ($revoked !== []) {
+                $files = array_values(array_filter($files, static fn(array $file) => !isset($revoked[(int)$file['grantId']])));
+                if ($files === [] && (new OrderPresenter())->sessions($order) === []) {
+                    Craft::info('Order ' . $order->reference . ': every download was revoked before delivery, so no email was sent.', __METHOD__);
+                    return;
+                }
+            }
+        }
+        $this->sendOrderEmail($orderId, $order->email, $resend, $links['orderUrl'], $files);
     }
 
     public function sendOrderEmail(int $orderId, string $to, bool $resend, string $orderUrl, array $files): void
@@ -95,27 +127,36 @@ class Mailer extends Component
         $this->deliver($to, $subject, $html);
 
         if (!$resend) {
-            $this->queueAdminAlert(
-                Craft::t('handoff-by-roogul', 'New order {reference}', ['reference' => $order->reference]),
-                Craft::t(
-                    'handoff-by-roogul',
-                    'A new order has come in on {store}. The delivery email has gone to the customer.',
-                    ['store' => $siteName],
-                ),
-                (int)$order->id,
-                'new-order',
-            );
+            // The customer email has already gone. A failure to queue this notice must not make
+            // the delivery job think the customer email failed (and send it again).
+            try {
+                $this->queueAdminAlert(
+                    Craft::t('handoff-by-roogul', 'New order {reference}', ['reference' => $order->reference]),
+                    Craft::t(
+                        'handoff-by-roogul',
+                        'A new order has come in on {store}. The delivery email has gone to the customer.',
+                        ['store' => $siteName],
+                    ),
+                    (int)$order->id,
+                    'new-order',
+                );
+            } catch (\Throwable $e) {
+                Craft::warning('Could not queue the new-order alert for order ' . $orderId . ': ' . $e->getMessage(), __METHOD__);
+            }
         }
     }
 
+    /** Admin notices run after customer deliveries (lower number = sooner; Craft's default is 1024). */
+    public const ADMIN_ALERT_PRIORITY = 2048;
+
     public function queueAdminAlert(string $subject, string $message, ?int $orderId, string $kind = 'alert'): void
     {
-        Craft::$app->getQueue()->push(new SendAdminAlertJob([
+        QueueHelper::push(new SendAdminAlertJob([
             'subject' => $subject,
             'message' => $message,
             'orderId' => $orderId,
             'kind' => $kind,
-        ]));
+        ]), self::ADMIN_ALERT_PRIORITY);
     }
 
     public function sendAdminAlert(string $subject, string $message, ?int $orderId, string $kind = 'alert'): void

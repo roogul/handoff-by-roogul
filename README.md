@@ -135,6 +135,8 @@ Currency comes from plugin settings (GBP by default). One currency per catalogue
 {% endif %}
 ```
 
+The `label` option is output as HTML, so it can hold an icon (`svg()`) or markup. If you build a label from entry content or anything a visitor can influence, escape it first: `{ label: entry.title|e }`.
+
 **Sales:** enable **Put on sale**, set a lower sale price, optionally schedule start/end. Stripe keeps a separate sale Price; Checkout picks sale vs catalogue from the live schedule (no re-sync needed when a window opens or closes). Pause with the lightswitch without clearing fields.
 
 `buyForm` renders nothing when the entry is disabled, still syncing, missing a file, or priced at zero. The checkout actions reject those entries as well, and put the reason in the `error` flash. Show it beside the form:
@@ -157,6 +159,10 @@ Or post your own form (offer-aware start):
 
 Fulfilment happens only in the webhook. `/handoff/thanks?session_id=…` never creates an order. If the webhook has not arrived, the page polls for about 30 seconds and then tells the buyer the links are coming by email.
 
+The thanks page shows an order's details and download links only to the browser that started that checkout (for 24 hours), or to any browser while the order is less than an hour old. A Checkout Session ID alone is not treated as proof of ownership, because it ends up in browser history, logs and analytics. Anyone else sees “We couldn’t find that checkout” and a link to resend the order email. The order-status endpoint follows the same rules, and thanks-page download links expire when the visitor's access does (at least five minutes after the page loads). The `session_id` must look like a Stripe Checkout Session ID (`cs_test_…` or `cs_live_…`).
+
+The buying browser is recognised by a signed, HttpOnly cookie, `handoff_thanks`, set on its first thanks-page visit and kept for 24 hours. It holds only Checkout Session IDs and times, so it counts as strictly necessary. Orders held for review show no links on the thanks page. The exception is an order delivered with Stripe line items that couldn't all be matched: its links were already emailed, so the page shows them too. Thanks, order and download-error pages send `Referrer-Policy: no-referrer`, because their URLs carry credentials. Analytics tags on the thanks page still see the full URL, so avoid sending query strings to third parties.
+
 Override these site templates when you want them in your own layout. The routes below use the default storefront path `handoff`. To change it, set **Settings → Checkout → Storefront path** (for example `shop` or `ecom`). That changes every storefront URL. Template names do not change, so overrides keep working. In Twig, use `craft.handoff.url('resend')` (or any other page name) rather than hardcoding `/handoff/…`.
 
 | Template | Route |
@@ -171,13 +177,20 @@ Override these site templates when you want them in your own layout. The routes 
 | `handoff-by-roogul/_emails/resend` | resent links |
 | `handoff-by-roogul/_emails/admin-alert` | consent, dispute, webhook failure |
 
-Resend is `POST` `handoff-by-roogul/orders/resend` with an `email` field. The response is always “If we have orders for that address, we've emailed them.” It is limited to 3 requests an hour per IP and per address. A resend rotates the order link, so the previous order URL stops working.
+If you override these pages, copy the variables the plugin's own versions use. Two matter for correctness:
+
+- **Cart:** `pendingItems` lists entries whose price is still syncing to Stripe. They aren't in `items`, so a custom cart template must list them separately, with a Remove button, or buyers won't see them. The checkout actions refuse while any are in the cart, with a message naming them.
+- **Thanks:** `retryAfter` is the number of seconds before a rate-limited visitor may load the page again (`0` when not limited). When it is above zero, don't poll the status endpoint and reload on `ready`, because the reload is refused again until the limit resets. Wait `retryAfter` seconds, then reload once.
+
+Resend is `POST` `handoff-by-roogul/orders/resend` with an `email` field. The response is always “If we have orders for that address, we've emailed them.” The address must match an order exactly. It is limited to 3 requests an hour per IP and per address. Public resend reuses the existing links, so links already in the buyer's inbox keep working. A resend from the control panel issues new links, and the previous ones stop working.
 
 ## Downloads
 
 `GET /handoff/download/{token}` streams the file through Craft’s filesystem, so local disks, S3, R2, and Craft Cloud all work. The response sends `Cache-Control: private, no-store`. If the filesystem can make a 60-second pre-signed URL, the buyer is redirected to it instead.
 
-Grants store only SHA-256 hashes. The raw token exists in the email, the URL, and the queue job until that job finishes.
+Grants store only SHA-256 hashes, plus a copy encrypted with Craft's security key so public resend can reuse links. Raw tokens appear only in the email and the URL. Queue jobs carry the order ID, never a token.
+
+`HEAD` requests (link checkers, mail scanners, download managers) get the file's headers and do not use up a download.
 
 Default limit is 5 downloads and 30 days, snapshotted onto the grant. A full refund or a dispute revokes them. A partial refund keeps them unless **Partial refunds** is set to revoke.
 
@@ -245,11 +258,42 @@ Phone numbers and names are not collected by Checkout, so they are not sent. The
 
 > If you accept marketing cookies and then make a purchase, we share a pseudonymised record of that purchase with Meta Platforms and Google so we can measure our advertising. This includes a hashed version of your email address, your IP address, browser details, and the order value. We don't share it if you decline marketing cookies.
 
+## Production and high volume
+
+The plugin was load-tested at well over 100 paid orders a minute on a single MySQL 8 server (see the 1.3.1 release notes). Fulfilment itself is not the bottleneck. These settings are.
+
+- **Run a queue worker.** Delivery emails, CRM sync, ad conversions, admin alerts and search indexing all run in Craft's queue. Craft only runs the queue automatically when someone loads a control panel page, and a webhook response never triggers it. Run `php craft queue/listen` under a process manager (systemd, Supervisor, or your host's worker feature) and set `runQueueAutomatically` to `false`. Each order adds about 4–6 jobs. One worker handles hundreds of orders a minute, but add a second one so a slow SMTP or CRM call never holds up delivery emails. Admin alerts run at a lower priority than customer emails.
+- **Tell Craft which proxy headers to trust.** Rate limits are per client IP, using Craft's `Request::getUserIP()`. Behind a CDN or load balancer, set Craft's `ipHeaders` (for example `['CF-Connecting-IP']` on Cloudflare) and `trustedHosts` (your proxy's addresses). Otherwise either every buyer shares the proxy's IP, or anyone can pick their own IP with an `X-Forwarded-For` or `Client-IP` header.
+- **Size PHP-FPM for the webhook.** Each `checkout.session.completed` webhook makes one or two Stripe API calls before it fulfils, so it holds a PHP worker for roughly 0.3–1.5 s. Stripe calls time out after 20 s and retry twice on network errors, 409, 429 and 5xx. Every create call sends an idempotency key, so a network retry of a create never makes a second Product, Price, coupon or Checkout Session. Leave enough `pm.max_children` for webhook bursts on top of storefront traffic.
+- **Stripe timeouts are process-wide.** stripe-php shares one HTTP client per PHP process. Handoff sets its timeouts to 20 s (connect 5 s) only while they are still the library defaults, and that also applies to any other Stripe integration in the same process that hasn't set its own.
+- **Changing Tax behaviour** queues a Stripe re-sync for every product, whether you save it in the control panel or it arrives through project config on deploy (`craft up`, `project-config/apply`). The job is queued once the change has been saved, runs in the queue, and reads the saved setting when it runs. Re-sync jobs are de-duplicated, and their product syncs run after delivery emails. A change the plugin didn't see when it was made (for example, made while the plugin was disabled) is caught after the next request once project config has changed, and by Craft's garbage collection (`php craft gc`); Health shows how many products are still on the old tax behaviour. If you set `taxBehavior` in `config/handoff-by-roogul.php` (or in `pluginConfigs`) instead, run `php craft handoff-by-roogul/sync` after changing it. Until the re-sync has run, products keep selling at their existing Prices.
+- **Rate limits use Craft's mutex.** On MySQL and PostgreSQL that is a database lock on a second connection for each rate-limited request. If the lock can't be taken, the request is counted without it rather than refused. A Redis mutex works as well.
+- **Exclude the storefront paths from caching** (see Downloads above).
+
+Concurrency behaviour:
+
+- Each Stripe event is claimed with a single conditional database update, so concurrent deliveries of one event never both run it. A delivery that arrives while another request is still processing the event gets `409` and Stripe retries it later. A claim older than five minutes is treated as abandoned.
+- Fulfilment retries its database transaction up to three times on a deadlock or lock-wait timeout. Order search indexing is queued, never written inside the fulfilment transaction.
+- The follow-up work for a new order (delivery email, admin alert, CRM event and sync, ad conversions) is recorded with the order in the same transaction, then queued after the commit and cleared item by item. If queueing fails (for example the queue backend is down), the webhook fails with the reason, Health shows it, and Stripe's retry queues only what is still owed. An item can be queued twice only if the process dies between queueing and clearing it; a repeated delivery email reuses the links already sent. On a retry, items that no longer apply (links already issued, order refunded in full or disputed) are skipped.
+- After a price edit (or a new sale), a product can't be checked out until its Stripe Prices have synced, which takes seconds with a queue worker. It stays in buyers' carts as "Price updating" with a Remove button, and checkout waits for it. If the sync hasn't happened 15 minutes after the entry was saved, the product is withdrawn and dropped from carts. Check the entry's Stripe status and the queue.
+- The incrementing order-number sequence row is created by migration, so concurrent first orders never race to create it.
+- Processed webhook rows older than 90 days are deleted during Craft's garbage collection.
+
+Anonymous rate limits (fixed windows, per client IP unless stated):
+
+| Endpoint | Limit |
+|---|---|
+| Checkout start/create, cart checkout, offer page when it creates a session | 60 per 10 minutes |
+| Thanks page with a `session_id` | 120 per minute |
+| Order status polling | 120 per minute |
+| Downloads | 300 per 10 minutes |
+| Resend | 3 per hour per IP and 3 per hour per address |
+
 ## Control panel
 
 **Handoff → Settings → Setup** is the first-run checklist. **Health** is for ongoing webhook and sync diagnostics.
 
-**Handoff → Settings → CRM** syncs paid buyers after fulfilment. Enable Brevo and/or GoHighLevel, point at env vars for API keys, set Brevo list IDs and/or GHL location + tags, and optionally open a GHL opportunity. **Collect marketing consent** adds one unticked checkbox on the buy form / offer step (kept separate from the Stripe cancellation waiver for UK GDPR / PECR). **Only sync buyers who opt in** gates the connectors on that choice. Custom code can listen on `roogul\handoff\services\Crm::EVENT_AFTER_FULFIL`.
+**Handoff → Settings → CRM** syncs paid buyers after fulfilment. Enable Brevo and/or GoHighLevel, point at env vars for API keys, set Brevo list IDs and/or GHL location + tags, and optionally open a GHL opportunity. **Collect marketing consent** adds one unticked checkbox on the buy form / offer step (kept separate from the Stripe cancellation waiver for UK GDPR / PECR). **Only sync buyers who opt in** gates the connectors on that choice. Custom code can listen on `roogul\handoff\services\Crm::EVENT_AFTER_FULFIL`. Listeners run at most once per order; an exception thrown by a listener is logged and doesn't fail the webhook, so queue any slow or fallible work rather than doing it in the listener.
 
 **Handoff → Orders** is a read-only element index (All, Paid, Refunded, Needs review) with search and export. The order page shows totals copied from Stripe, the waiver snapshot, marketing opt-in, the download log, and links to the payment in the Dashboard. Editors with **Manage orders** can resend the delivery email, revoke downloads, or reset the download count.
 

@@ -64,7 +64,12 @@ class Discounts extends Component
         $record->currency = $discount->currency;
         $record->appliesToAll = $discount->appliesToAll;
         $record->eligibleEntryIds = Json::encode($discount->eligibleEntryIds);
+        // Every sync creates a new coupon, so the old one never matches the rule just saved.
+        // Drop it in the same write, which switches the discount off until the sync succeeds
+        // instead of applying the old coupon under the new rule.
+        $record->stripeCouponId = null;
         $record->save(false);
+        $discount->stripeCouponId = null;
 
         $discount->id = (int)$record->id;
 
@@ -157,7 +162,7 @@ class Discounts extends Component
     {
         $secret = Plugin::getInstance()->getSettings()->parsedSecretKey() ?? '';
         if ($secret === '') {
-            $this->recordSyncError($discount, $record, Craft::t('handoff-by-roogul', 'Stripe secret key is not configured yet.'));
+            $this->recordSyncError($discount, $record, Craft::t('handoff-by-roogul', 'Stripe secret key is not configured yet.'), $previousCouponId);
             return;
         }
 
@@ -184,6 +189,7 @@ class Discounts extends Component
                     $discount,
                     $record,
                     Craft::t('handoff-by-roogul', 'One or more eligible products have not synced to Stripe yet. Sync those products, then save this discount again.'),
+                    $previousCouponId,
                 );
                 return;
             }
@@ -192,10 +198,10 @@ class Discounts extends Component
 
         try {
             $client = (new StripeClientFactory())->make($secret);
-            $coupon = $client->coupons->create($params);
+            $coupon = $client->coupons->create($params, StripeClientFactory::idempotent());
         } catch (ApiErrorException $e) {
             Craft::error('Stripe coupon sync failed: ' . $e->getMessage(), __METHOD__);
-            $this->recordSyncError($discount, $record, $e->getMessage());
+            $this->recordSyncError($discount, $record, $e->getMessage(), $previousCouponId);
             return;
         }
 
@@ -239,10 +245,19 @@ class Discounts extends Component
         return array_values(array_unique($ids));
     }
 
-    private function recordSyncError(Discount $discount, DiscountRecord $record, string $error): void
+    /**
+     * The discount stays off at checkout (no coupon) until a sync succeeds. The previous coupon
+     * no longer matches the saved rule, so it is deleted from Stripe as a successful sync would.
+     */
+    private function recordSyncError(Discount $discount, DiscountRecord $record, string $error, ?string $previousCouponId): void
     {
+        if ($previousCouponId) {
+            $this->deleteStripeCoupon($previousCouponId);
+        }
+        $record->stripeCouponId = null;
         $record->lastSyncError = $error;
         $record->save(false);
+        $discount->stripeCouponId = null;
         $discount->lastSyncError = $error;
     }
 

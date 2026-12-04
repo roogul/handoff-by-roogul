@@ -19,7 +19,7 @@ final class WatermarkRenderer
     private const DIAGONAL_MAX_FONT_PT = 48;
     private const DIAGONAL_ANGLE = 45.0;
 
-    public function render(string $sourcePath, string $targetPath, string $footerText, string $position): void
+    public function render(string $sourcePath, string $targetPath, string $footerText, string $position, string $pages = ''): void
     {
         $position = WatermarkText::normalisePosition($position);
         $encoded = WatermarkText::toPdfEncoding($footerText);
@@ -38,13 +38,15 @@ final class WatermarkRenderer
             $pdf->AddPage($orientation, [$width, $height]);
             $pdf->useTemplate($templateId);
 
-            match ($position) {
-                WatermarkText::POSITION_HEADER => $this->drawEdgeText($pdf, $encoded, $width, $height, true),
-                WatermarkText::POSITION_DIAGONAL => $this->drawDiagonal($pdf, $encoded, $width, $height),
-                default => $this->drawEdgeText($pdf, $encoded, $width, $height, false),
-            };
+            if (WatermarkText::shouldWatermarkPage($pageNo, $pages)) {
+                match ($position) {
+                    WatermarkText::POSITION_HEADER => $this->drawEdgeText($pdf, $encoded, $width, $height, true),
+                    WatermarkText::POSITION_DIAGONAL => $this->drawDiagonal($pdf, $encoded, $width, $height),
+                    default => $this->drawEdgeText($pdf, $encoded, $width, $height, false),
+                };
 
-            $pdf->rotateAt(0.0, 0.0, 0.0);
+                $pdf->rotateAt(0.0, 0.0, 0.0);
+            }
         }
 
         $tmpPath = $targetPath . '.' . bin2hex(random_bytes(4)) . '.tmp';

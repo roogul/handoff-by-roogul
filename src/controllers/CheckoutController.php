@@ -18,7 +18,7 @@ class CheckoutController extends Controller
     public function actionStart(): Response
     {
         $this->requirePostRequest();
-        if (!RateLimit::allowClient('checkout', 20, 3600)) {
+        if (!RateLimit::allowClient('checkout', 60, 600)) {
             Craft::$app->getSession()->setError(Craft::t(
                 'handoff-by-roogul',
                 'Too many checkout attempts. Please wait a bit and try again.',
@@ -40,7 +40,7 @@ class CheckoutController extends Controller
     public function actionCreate(): Response
     {
         $this->requirePostRequest();
-        if (!RateLimit::allowClient('checkout', 20, 3600)) {
+        if (!RateLimit::allowClient('checkout', 60, 600)) {
             Craft::$app->getSession()->setError(Craft::t(
                 'handoff-by-roogul',
                 'Too many checkout attempts. Please wait a bit and try again.',

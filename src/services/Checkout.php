@@ -209,7 +209,7 @@ class Checkout extends Component
 
         $params = (new CheckoutSessionBuilder())->params($request);
         try {
-            $session = (new StripeClientFactory())->make($secret)->checkout->sessions->create($params);
+            $session = (new StripeClientFactory())->make($secret)->checkout->sessions->create($params, StripeClientFactory::idempotent());
         } catch (ApiErrorException $e) {
             Craft::error($e->getMessage(), __METHOD__);
             throw new NotPurchasableException(

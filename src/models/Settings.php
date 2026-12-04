@@ -42,6 +42,8 @@ class Settings extends Model
     public string $pdfWatermarkText = WatermarkText::DEFAULT_TEMPLATE;
     /** header | footer | diagonal */
     public string $pdfWatermarkPosition = WatermarkText::POSITION_FOOTER;
+    /** Blank for all pages, or single pages / comma-separated lists / ranges (e.g. "1, 3-5"). */
+    public string $pdfWatermarkPages = '';
     public string $consentText = ConsentCopy::DEFAULT_TEXT;
     /** Terms acceptance shown when a checkout contains sessions instead of downloads. */
     public string $sessionConsentText = ConsentCopy::SESSION_TEXT;
@@ -111,6 +113,7 @@ class Settings extends Model
             [['storefrontRoutePrefix'], 'validateStorefrontRoutePrefix'],
             [['pdfWatermarkText'], 'validatePdfWatermarkText'],
             [['pdfWatermarkPosition'], 'in', 'range' => WatermarkText::POSITIONS],
+            [['pdfWatermarkPages'], 'validatePdfWatermarkPages'],
             [['orderReferenceFormat'], 'in', 'range' => [Reference::FORMAT_RANDOM, Reference::FORMAT_INCREMENTING]],
             [['orderReferencePrefix'], 'string', 'max' => Reference::MAX_PREFIX_LENGTH],
             [
@@ -196,6 +199,14 @@ class Settings extends Model
     public function validatePdfWatermarkText(string $attribute): void
     {
         $error = WatermarkText::validate((string)$this->$attribute);
+        if ($error !== null) {
+            $this->addError($attribute, Craft::t('handoff-by-roogul', $error));
+        }
+    }
+
+    public function validatePdfWatermarkPages(string $attribute): void
+    {
+        $error = WatermarkText::validatePages((string)$this->$attribute);
         if ($error !== null) {
             $this->addError($attribute, Craft::t('handoff-by-roogul', $error));
         }

@@ -44,6 +44,9 @@ final class BrevoAdapter implements CrmAdapterInterface
                 ],
                 'json' => $body,
                 'http_errors' => false,
+                // Bounded so a slow CRM can't hold a queue worker past the job's TTR.
+                'timeout' => 10,
+                'connect_timeout' => 5,
             ]);
         } catch (GuzzleException $e) {
             throw new RuntimeException('Brevo request failed: ' . $e->getMessage(), 0, $e);
@@ -54,6 +57,6 @@ final class BrevoAdapter implements CrmAdapterInterface
             return;
         }
 
-        throw new RuntimeException('Brevo responded with HTTP ' . $status . ': ' . (string)$response->getBody());
+        throw new RuntimeException('Brevo responded with HTTP ' . $status . ': ' . mb_substr((string)$response->getBody(), 0, 300));
     }
 }

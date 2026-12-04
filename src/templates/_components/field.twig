@@ -141,15 +141,26 @@
                     ],
                 }) }}
             </div>
-            {{ forms.textField({
-                label: 'Watermark text'|t('handoff-by-roogul'),
-                id: id ~ '-watermark-text',
-                name: name ~ '[pdfWatermarkText]',
-                value: value.pdfWatermarkText,
-                maxlength: 160,
-                placeholder: settings.pdfWatermarkText,
-                instructions: 'Leave blank to use the global watermark text. Supports {orderReference}.'|t('handoff-by-roogul'),
-            }) }}
+            <div class="ho-grid">
+                {{ forms.textField({
+                    label: 'Watermark text'|t('handoff-by-roogul'),
+                    id: id ~ '-watermark-text',
+                    name: name ~ '[pdfWatermarkText]',
+                    value: value.pdfWatermarkText,
+                    maxlength: 160,
+                    placeholder: settings.pdfWatermarkText,
+                    instructions: 'Leave blank to use the global watermark text. Supports {orderReference}.'|t('handoff-by-roogul'),
+                }) }}
+                {{ forms.textField({
+                    label: 'Watermark pages'|t('handoff-by-roogul'),
+                    id: id ~ '-watermark-pages',
+                    name: name ~ '[pdfWatermarkPages]',
+                    value: value.pdfWatermarkPages,
+                    maxlength: 120,
+                    placeholder: settings.pdfWatermarkPages ?: 'All pages'|t('handoff-by-roogul'),
+                    instructions: 'Leave blank to use the global setting. Accepts singles, lists, ranges (e.g. 1, 3-5), or "all".'|t('handoff-by-roogul'),
+                }) }}
+            </div>
         </div>
 
         <div data-product-kind="session"{% if not isSession %} hidden{% endif %}>
@@ -215,6 +226,8 @@
         <h3>{{ 'Stripe'|t('handoff-by-roogul') }}</h3>
         {% if value.syncStatus == 'error' %}
             <p class="error">{{ value.syncError }}</p>
+        {% elseif value.syncStatus == 'synced' and not value.syncedPricesMatch(value.currency ?: currency, null) %}
+            <p class="warning">{{ 'Price changed. Waiting for the Stripe sync job; the product isn’t sold until it has run.'|t('handoff-by-roogul') }}</p>
         {% elseif value.syncStatus == 'synced' %}
             <p class="success">{{ 'Synced'|t('handoff-by-roogul') }}</p>
         {% elseif value.syncStatus == 'archived' %}

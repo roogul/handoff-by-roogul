@@ -13,6 +13,7 @@ use craft\helpers\UrlHelper;
 use DateTime;
 use roogul\handoff\domain\Money;
 use roogul\handoff\elements\db\OrderQuery;
+use roogul\handoff\elements\exporters\OrderExporter;
 use roogul\handoff\records\OrderLineRecord;
 use roogul\handoff\records\OrderRecord;
 
@@ -53,7 +54,81 @@ class Order extends Element
 
     public static function refHandle(): ?string
     {
-        return 'order';
+        // Orders hold buyer PII and bearer-token material; they are never referenceable from content.
+        return null;
+    }
+
+    /**
+     * Craft's generic element endpoints. They accept any element type and only require control
+     * panel access, so they must not return orders to users without the order permissions.
+     */
+    private const GENERIC_ELEMENT_CONTROLLERS = [
+        \craft\controllers\BaseElementsController::class,
+        \craft\controllers\ElementSearchController::class,
+        \craft\controllers\AppController::class,
+        \craft\controllers\RelationalFieldsController::class,
+        \craft\controllers\ConditionsController::class,
+    ];
+
+    /**
+     * Whether the signed-in user may see orders. Console and queue contexts are trusted.
+     */
+    public static function currentUserCanView(): bool
+    {
+        if (Craft::$app->getRequest()->getIsConsoleRequest()) {
+            return true;
+        }
+        $user = Craft::$app->getUser()->getIdentity();
+
+        return $user !== null
+            && ($user->can('handoff-by-roogul:viewOrders') || $user->can('handoff-by-roogul:manageOrders'));
+    }
+
+    /**
+     * Whether a request parameter names this element type: `elementType`, or the `type` of any
+     * entry in `elements` (app/render-elements).
+     *
+     * @param mixed $elementType The `elementType` request parameter
+     * @param mixed $elements The `elements` body parameter
+     */
+    public static function isRequestedType(mixed $elementType, mixed $elements = null): bool
+    {
+        $types = [$elementType];
+        if (is_array($elements)) {
+            foreach ($elements as $element) {
+                $types[] = is_array($element) ? ($element['type'] ?? null) : null;
+            }
+        }
+        foreach ($types as $type) {
+            if (is_string($type) && strcasecmp(ltrim(trim($type), '\\'), self::class) === 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * True while one of Craft's generic element endpoints is handling a request for a user who
+     * may not see orders. OrderQuery then matches nothing. This backs up the before-action
+     * guard in Plugin::init() and still applies when the plugin is disabled.
+     */
+    public static function hiddenFromCurrentRequest(): bool
+    {
+        if (Craft::$app->getRequest()->getIsConsoleRequest()) {
+            return false;
+        }
+        $controller = Craft::$app->controller;
+        if ($controller === null) {
+            return false;
+        }
+        foreach (self::GENERIC_ELEMENT_CONTROLLERS as $class) {
+            if ($controller instanceof $class) {
+                return !self::currentUserCanView();
+            }
+        }
+
+        return false;
     }
 
     public static function hasTitles(): bool
@@ -78,6 +153,14 @@ class Order extends Element
 
     protected static function defineSources(string $context): array
     {
+        // Cosmetic: keeps orders out of source lists for users without order permissions.
+        // The real controls are the before-action guard in Plugin::init() and
+        // hiddenFromCurrentRequest(), because some index requests (source "__IMP__") never
+        // look at the sources.
+        if (!self::currentUserCanView()) {
+            return [];
+        }
+
         return [
             [
                 'key' => '*',
@@ -141,6 +224,22 @@ class Order extends Element
     protected static function defineActions(string $source): array
     {
         return [];
+    }
+
+    protected static function defineExporters(string $source): array
+    {
+        return [OrderExporter::class];
+    }
+
+    /**
+     * Keeps bearer-token material out of toArray(), JSON and any generic serialiser.
+     */
+    public function fields(): array
+    {
+        $fields = parent::fields();
+        unset($fields['accessTokenHash'], $fields['accessTokenCipher'], $fields['stripeCheckoutSessionId']);
+
+        return $fields;
     }
 
     public function init(): void

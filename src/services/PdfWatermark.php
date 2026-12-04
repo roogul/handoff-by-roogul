@@ -25,17 +25,19 @@ class PdfWatermark extends Component
 
     public function isAvailable(): bool
     {
-        return class_exists(StampedPdf::class);
+        // Check the parents first: class_exists(StampedPdf::class) throws (rather than returning
+        // false) when FPDI isn't installed, which would turn every PDF download into a 404.
+        return class_exists(\FPDF::class) && class_exists(\setasign\Fpdi\Fpdi::class) && class_exists(StampedPdf::class);
     }
 
     /**
      * Stable cache path for one grant's stamped copy. The path depends on the grant, the footer
      * text, the position, and the source file's identity, so repeat downloads reuse the same file.
      */
-    public function cachePathFor(int $grantId, string $footerText, string $position, string $sourceFingerprint): string
+    public function cachePathFor(int $grantId, string $footerText, string $position, string $sourceFingerprint, string $pages = ''): string
     {
         $key = $grantId . '-' . substr(
-            hash('sha256', self::RENDER_VERSION . '|' . $position . '|' . $footerText . '|' . $sourceFingerprint),
+            hash('sha256', self::RENDER_VERSION . '|' . $position . '|' . $pages . '|' . $footerText . '|' . $sourceFingerprint),
             0,
             16,
         );
@@ -53,7 +55,7 @@ class PdfWatermark extends Component
      * Returns false if stamping is unavailable, the file is too large, or rendering fails. The
      * caller should then serve the original file.
      */
-    public function stampToCache(string $sourcePdfPath, string $targetPath, string $footerText, string $position): bool
+    public function stampToCache(string $sourcePdfPath, string $targetPath, string $footerText, string $position, string $pages = ''): bool
     {
         if (!$this->isAvailable() || !is_file($sourcePdfPath)) {
             return false;
@@ -68,7 +70,7 @@ class PdfWatermark extends Component
         $this->purgeOldFiles(dirname($targetPath));
 
         try {
-            (new WatermarkRenderer())->render($sourcePdfPath, $targetPath, $footerText, $position);
+            (new WatermarkRenderer())->render($sourcePdfPath, $targetPath, $footerText, $position, $pages);
         } catch (\Throwable $e) {
             Craft::warning('PDF watermark failed (serving original): ' . $e->getMessage(), __METHOD__);
             @unlink($targetPath);

@@ -12,6 +12,7 @@ final class WatermarkText
 {
     public const DEFAULT_TEMPLATE = 'Licensed to order {orderReference}';
     public const MAX_LENGTH = 160;
+    public const MAX_PAGES_LENGTH = 120;
 
     public const MODE_INHERIT = 'inherit';
     public const MODE_ON = 'on';
@@ -42,6 +43,96 @@ final class WatermarkText
         }
 
         return self::normalisePosition($globalPosition);
+    }
+
+    /**
+     * Resolves the effective page selection for a product.
+     * Blank (or "all") means every page.
+     */
+    public static function resolvePages(string $globalPages, ?string $productPages): string
+    {
+        $override = trim((string)$productPages);
+        if ($override !== '') {
+            return strcasecmp($override, 'all') === 0 ? '' : $override;
+        }
+
+        $fallback = trim($globalPages);
+
+        return strcasecmp($fallback, 'all') === 0 ? '' : $fallback;
+    }
+
+    /**
+     * Validates a page selection string: blank/"all" (every page), single pages ("1"),
+     * comma-separated lists ("1, 3, 5"), or ranges ("2-5", "1, 3-6, 10").
+     * Returns an error message, or null when valid.
+     */
+    public static function validatePages(string $spec): ?string
+    {
+        $trimmed = trim($spec);
+        if ($trimmed === '' || strcasecmp($trimmed, 'all') === 0) {
+            return null;
+        }
+        if (mb_strlen($trimmed) > self::MAX_PAGES_LENGTH) {
+            return 'Watermark pages must be ' . self::MAX_PAGES_LENGTH . ' characters or fewer.';
+        }
+
+        foreach (explode(',', $trimmed) as $part) {
+            $token = trim($part);
+            if ($token === '') {
+                return 'Use single page numbers, comma-separated lists, or ranges (e.g. 1, 3-5, 8).';
+            }
+            if (preg_match('/^(\d+)$/', $token, $m)) {
+                if ((int)$m[1] < 1) {
+                    return 'Page numbers must be 1 or greater.';
+                }
+                continue;
+            }
+            if (preg_match('/^(\d+)\s*-\s*(\d+)$/', $token, $m)) {
+                $start = (int)$m[1];
+                $end = (int)$m[2];
+                if ($start < 1 || $end < $start) {
+                    return 'Page ranges must start at 1 or greater and end on or after the start page (e.g. 2-5).';
+                }
+                continue;
+            }
+
+            return 'Use single page numbers, comma-separated lists, or ranges (e.g. 1, 3-5, 8).';
+        }
+
+        return null;
+    }
+
+    /**
+     * Returns whether a 1-based page number should be watermarked under the given spec.
+     * Blank or "all" matches every page. Invalid tokens are ignored so a bad value never crashes rendering.
+     */
+    public static function shouldWatermarkPage(int $pageNo, string $pagesSpec): bool
+    {
+        if ($pageNo < 1) {
+            return false;
+        }
+
+        $trimmed = trim($pagesSpec);
+        if ($trimmed === '' || strcasecmp($trimmed, 'all') === 0) {
+            return true;
+        }
+
+        foreach (explode(',', $trimmed) as $part) {
+            $token = trim($part);
+            if (preg_match('/^(\d+)$/', $token, $m)) {
+                if ($pageNo === (int)$m[1]) {
+                    return true;
+                }
+            } elseif (preg_match('/^(\d+)\s*-\s*(\d+)$/', $token, $m)) {
+                $start = (int)$m[1];
+                $end = (int)$m[2];
+                if ($start >= 1 && $end >= $start && $pageNo >= $start && $pageNo <= $end) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private const ALLOWED_PLACEHOLDERS = ['orderReference'];

@@ -35,10 +35,27 @@ final class CheckoutSessionData
         public readonly bool $marketingOptIn = false,
         public readonly bool $adConsent = false,
         public readonly ?int $adConsentAt = null,
+        /** False when Stripe reported more line items than were read, so some lines may be missing. */
+        public readonly bool $linesComplete = true,
     ) {
     }
 
-    public static function fromStripeObject(object $session): self
+    /**
+     * Whether the buyer owes nothing more: paid, or a zero-total checkout (for example a 100%
+     * bundle discount or promotion code), which Stripe reports as no_payment_required.
+     * 'unpaid' sessions (delayed payment methods) wait for checkout.session.async_payment_succeeded.
+     */
+    public function isSettled(): bool
+    {
+        return $this->paymentStatus === 'paid'
+            || ($this->paymentStatus === 'no_payment_required' && $this->amountTotal === 0);
+    }
+
+    /**
+     * @param iterable<object>|null $lineItems Every line item, when read separately from the
+     *        session (the expanded `line_items` list holds only the first page)
+     */
+    public static function fromStripeObject(object $session, ?iterable $lineItems = null): self
     {
         $metadata = self::metadata($session);
         $paymentIntent = $session->payment_intent ?? null;
@@ -48,7 +65,8 @@ final class CheckoutSessionData
         $consent = $session->consent->terms_of_service ?? null;
 
         $lines = [];
-        $rawLines = $session->line_items->data ?? [];
+        $rawLines = $lineItems ?? ($session->line_items->data ?? []);
+        $linesComplete = $lineItems !== null || ($session->line_items->has_more ?? false) !== true;
         if (is_iterable($rawLines)) {
             foreach ($rawLines as $line) {
                 $price = $line->price ?? null;
@@ -90,6 +108,7 @@ final class CheckoutSessionData
             adConsentAt: ($metadata['adConsent'] ?? null) === '1' && isset($metadata['adConsentAt']) && ctype_digit((string)$metadata['adConsentAt'])
                 ? (int)$metadata['adConsentAt']
                 : null,
+            linesComplete: $linesComplete,
         );
     }
 

@@ -9,11 +9,30 @@ namespace roogul\handoff\domain;
  */
 final class Money
 {
+    /**
+     * Prices and fixed discounts are stored in signed INT columns. Order amounts, which add up
+     * several prices plus tax, are BIGINT.
+     */
+    public const MAX_STORED_AMOUNT = 2_147_483_647;
+
     /** @var list<string> */
     private const ZERO_DECIMAL = [
         'BIF', 'CLP', 'DJF', 'GNF', 'JPY', 'KMF', 'KRW', 'MGA',
         'PYG', 'RWF', 'UGX', 'VND', 'VUV', 'XAF', 'XOF', 'XPF',
     ];
+
+    /**
+     * Largest price or fixed discount, in minor units, the plugin accepts: what the database
+     * columns hold, in every currency.
+     *
+     * Stripe's own limit depends on the payment method rather than the Price. Most methods
+     * take up to 8 digits (99,999,999 minor units); cards take more. Above that, Checkout
+     * offers only the methods that accept the amount, so the plugin doesn't block it.
+     */
+    public static function maxAmount(string $currency): int
+    {
+        return self::MAX_STORED_AMOUNT;
+    }
 
     public static function exponent(string $currency): int
     {
@@ -40,7 +59,8 @@ final class Money
         if ($negative) {
             $major = substr($major, 1);
         }
-        if (!preg_match('/^\d+(\.\d+)?$/', $major)) {
+        // Up to 12 whole digits keeps the minor-unit value well inside a 64-bit int.
+        if (!preg_match('/^\d{1,12}(\.\d+)?$/', $major)) {
             throw new \InvalidArgumentException('Invalid amount.');
         }
 

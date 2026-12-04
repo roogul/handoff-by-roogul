@@ -21,9 +21,9 @@ class Install extends Migration
                 'stripeCheckoutSessionId' => $this->string()->notNull(),
                 'stripePaymentIntentId' => $this->string(),
                 'stripeCustomerId' => $this->string(),
-                'amountSubtotal' => $this->integer()->notNull(),
-                'amountTax' => $this->integer()->notNull()->defaultValue(0),
-                'amountTotal' => $this->integer()->notNull(),
+                'amountSubtotal' => $this->bigInteger()->notNull(),
+                'amountTax' => $this->bigInteger()->notNull()->defaultValue(0),
+                'amountTotal' => $this->bigInteger()->notNull(),
                 'currency' => $this->char(3)->notNull(),
                 'orderStatus' => $this->string(32)->notNull(),
                 'consentAcceptedAt' => $this->dateTime(),
@@ -118,7 +118,7 @@ class Install extends Migration
                 'orderId' => $this->integer()->notNull(),
                 'productEntryId' => $this->integer(),
                 'titleSnapshot' => $this->string()->notNull(),
-                'priceSnapshot' => $this->integer()->notNull(),
+                'priceSnapshot' => $this->bigInteger()->notNull(),
                 'fileAssetIds' => $this->text()->notNull(),
                 'deliveryKind' => $this->string(16)->notNull()->defaultValue('download'),
                 'deliveryNote' => $this->text(),
@@ -246,6 +246,10 @@ class Install extends Migration
             ]);
             $this->createIndex(null, '{{%shop_discounts}}', ['enabled'], false);
         }
+
+        m261203_100000_concurrency_hardening::apply($this);
+        m261203_120000_order_pending_effects::apply($this);
+        m261203_130000_wide_order_amounts::apply($this);
 
         return true;
     }

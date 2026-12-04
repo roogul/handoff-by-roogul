@@ -8,6 +8,7 @@ use Craft;
 use craft\web\Controller;
 use roogul\handoff\domain\Money;
 use roogul\handoff\domain\RateLimit;
+use roogul\handoff\domain\ThanksAccess;
 use roogul\handoff\domain\ThanksGate;
 use roogul\handoff\elements\Order;
 use roogul\handoff\Plugin;
@@ -67,30 +68,62 @@ class OrdersController extends Controller
 
     public function actionThanks(): Response
     {
-        $sessionId = (string)$this->request->getQueryParam('session_id', '');
+        $sessionId = $this->checkoutSessionIdParam();
+        $decidedAt = null;
+        $limited = $sessionId !== '' && !RateLimit::allowClient('thanks', 120, 60, $decidedAt);
+        // Refused hits aren't counted, so the bucket frees up exactly when its window ends.
+        // The decision's own clock: a fresh time() could fall in the next window and say 60s
+        // when the wait is 1s.
+        $retryAfter = $limited ? RateLimit::secondsUntilReset(60, $decidedAt ?? time()) : 0;
+        $claimedAt = null;
         if ($sessionId !== '') {
+            // Session-only work, so it runs even when rate-limited: the claim is kept and the
+            // purchased items leave the cart.
+            $cart = Plugin::getInstance()->cart;
+            // Read the claim before forgetCheckout() drops the pending-checkout record it relies on.
+            $claimedAt = $cart->claimThanks($sessionId);
             // Only removes the entries this checkout bought. Unknown session IDs are a no-op.
-            Plugin::getInstance()->cart->forgetCheckout($sessionId);
-        }
-        $order = $sessionId !== '' ? Plugin::getInstance()->orders->findBySessionId($sessionId) : null;
-        $state = 'missing';
-        if ($sessionId !== '') {
-            $state = 'pending';
-        }
-        if ($order instanceof Order) {
-            $state = $order->needsReview ? 'review' : 'ready';
+            $cart->forgetCheckout($sessionId);
         }
 
-        // Short-lived HMAC gate — Stripe session_id is never a download credential.
-        $gate = $order instanceof Order && ($state === 'ready' || $state === 'review')
-            ? ThanksGate::issue((int)$order->id)
+        $order = $sessionId !== '' && !$limited ? Plugin::getInstance()->orders->findBySessionId($sessionId) : null;
+        if ($sessionId === '') {
+            $view = ['state' => 'missing', 'gateTtl' => 0];
+        } elseif ($limited) {
+            // Show the processing state. The page waits for `retryAfter`, then reloads once.
+            $view = ['state' => 'pending', 'gateTtl' => 0];
+        } else {
+            // A session ID alone (from history, logs or analytics) is not proof of ownership once
+            // the order is old; ThanksAccess sends that visitor to the emailed links instead.
+            $view = ThanksAccess::view(
+                $order instanceof Order,
+                $claimedAt,
+                $order?->dateCreated?->getTimestamp(),
+                (bool)$order?->needsReview,
+                $order?->reviewReason,
+                time(),
+            );
+        }
+        if ($view['state'] === 'missing') {
+            $order = null;
+        }
+
+        // Short-lived HMAC gate, never outliving this visitor's access. Only ready orders get one.
+        $gate = $order instanceof Order && $view['gateTtl'] > 0
+            ? ThanksGate::issue((int)$order->id, $view['gateTtl'])
             : '';
 
+        $this->response->getHeaders()->set('Referrer-Policy', 'no-referrer');
+        if ($limited) {
+            $this->response->getHeaders()->set('Retry-After', (string)$retryAfter);
+        }
         $settings = Plugin::getInstance()->getSettings();
         $presenter = new OrderPresenter();
         return Plugin::getInstance()->renderStorefront($settings->successTemplate, 'handoff-by-roogul/thanks', [
             'sessionId' => $sessionId,
-            'state' => $state,
+            'state' => $view['state'],
+            // Seconds until this page may be loaded again (rate-limited), otherwise 0.
+            'retryAfter' => $retryAfter,
             'order' => $order,
             'lines' => $order instanceof Order && $gate !== ''
                 ? $presenter->lines($order, 'thanks', $gate)
@@ -99,26 +132,32 @@ class OrdersController extends Controller
             'statusUrl' => \craft\helpers\UrlHelper::actionUrl('handoff-by-roogul/orders/status', ['session_id' => $sessionId]),
             'resendUrl' => Plugin::getInstance()->storefrontUrl('resend'),
             'siteName' => Craft::$app->getSites()->getCurrentSite()->name,
-        ]);
+        ], $limited ? 429 : 200);
     }
 
     public function actionStatus(): Response
     {
         $this->response->getHeaders()->set('Cache-Control', 'private, no-store');
-        if (!RateLimit::allowClient('status', 40, 60)) {
+        // Each buyer polls every 2s for up to 30s, so allow several buyers behind one shared IP.
+        if (!RateLimit::allowClient('status', 120, 60)) {
             $this->response->setStatusCode(429);
             return $this->asJson(['state' => 'pending']);
         }
-        $sessionId = (string)$this->request->getQueryParam('session_id', '');
+        $sessionId = $this->checkoutSessionIdParam();
         if ($sessionId === '') {
             return $this->asJson(['state' => 'missing']);
         }
         $order = Plugin::getInstance()->orders->findBySessionId($sessionId);
-        if (!$order instanceof Order) {
-            return $this->asJson(['state' => 'pending']);
-        }
+        $view = ThanksAccess::view(
+            $order instanceof Order,
+            Plugin::getInstance()->cart->thanksClaimedAt($sessionId),
+            $order?->dateCreated?->getTimestamp(),
+            (bool)$order?->needsReview,
+            $order?->reviewReason,
+            time(),
+        );
 
-        return $this->asJson(['state' => $order->needsReview ? 'review' : 'ready']);
+        return $this->asJson(['state' => $view['state']]);
     }
 
     public function actionView(string $token): Response
@@ -128,6 +167,8 @@ class OrdersController extends Controller
             throw new NotFoundHttpException('Order not found.');
         }
 
+        // The URL holds the order's access token.
+        $this->response->getHeaders()->set('Referrer-Policy', 'no-referrer');
         $presenter = new OrderPresenter();
         return Plugin::getInstance()->renderStorefront('handoff/order', 'handoff-by-roogul/order', [
             'order' => $order,
@@ -160,6 +201,14 @@ class OrdersController extends Controller
         Craft::$app->getSession()->setNotice(Plugin::getInstance()->mailer->resendMessage());
 
         return $this->redirectToPostedUrl();
+    }
+
+    /** The session_id query param when it looks like a Stripe Checkout Session ID, otherwise ''. */
+    private function checkoutSessionIdParam(): string
+    {
+        $value = $this->request->getQueryParam('session_id', '');
+
+        return is_string($value) && ThanksAccess::isCheckoutSessionId($value) ? $value : '';
     }
 
     private function requireOrderView(): void

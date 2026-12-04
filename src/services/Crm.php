@@ -22,17 +22,31 @@ class Crm extends Component
 {
     public const EVENT_AFTER_FULFIL = 'afterFulfil';
 
+    /** Fires EVENT_AFTER_FULFIL, then queues the CRM sync. */
     public function queueAfterFulfil(Order $order): void
     {
-        $marketingOptIn = (bool)$order->marketingOptIn;
+        $this->fireAfterFulfil($order);
+        $this->queueSync($order);
+    }
 
+    /**
+     * Fires EVENT_AFTER_FULFIL for a new order. Fulfilment calls this at most once per order,
+     * so listeners don't need to guard against repeats.
+     */
+    public function fireAfterFulfil(Order $order): void
+    {
         if ($this->hasEventHandlers(self::EVENT_AFTER_FULFIL)) {
             $this->trigger(self::EVENT_AFTER_FULFIL, new OrderFulfilledEvent([
                 'order' => $order,
-                'marketingOptIn' => $marketingOptIn,
+                'marketingOptIn' => (bool)$order->marketingOptIn,
             ]));
         }
+    }
 
+    /** Queues the CRM sync for an order, when the CRM settings call for one. */
+    public function queueSync(Order $order): void
+    {
+        $marketingOptIn = (bool)$order->marketingOptIn;
         if (!$this->shouldSync($marketingOptIn)) {
             return;
         }

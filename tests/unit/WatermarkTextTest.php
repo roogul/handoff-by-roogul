@@ -72,4 +72,51 @@ final class WatermarkTextTest extends TestCase
         self::assertSame('diagonal', WatermarkText::resolvePosition('diagonal', ''));
         self::assertSame('footer', WatermarkText::resolvePosition('invalid', 'also-invalid'));
     }
+
+    public function testValidatePagesAcceptsSinglesListsRangesAndAll(): void
+    {
+        self::assertNull(WatermarkText::validatePages(''));
+        self::assertNull(WatermarkText::validatePages('   '));
+        self::assertNull(WatermarkText::validatePages('all'));
+        self::assertNull(WatermarkText::validatePages('ALL'));
+        self::assertNull(WatermarkText::validatePages('1'));
+        self::assertNull(WatermarkText::validatePages('1, 3, 5'));
+        self::assertNull(WatermarkText::validatePages('2-5'));
+        self::assertNull(WatermarkText::validatePages('1, 3 - 6, 10'));
+
+        self::assertNotNull(WatermarkText::validatePages('0'));
+        self::assertNotNull(WatermarkText::validatePages('0-3'));
+        self::assertNotNull(WatermarkText::validatePages('5-2'));
+        self::assertNotNull(WatermarkText::validatePages('1,,2'));
+        self::assertNotNull(WatermarkText::validatePages('1,'));
+        self::assertNotNull(WatermarkText::validatePages('1-'));
+        self::assertNotNull(WatermarkText::validatePages('first'));
+        self::assertNotNull(WatermarkText::validatePages(str_repeat('1,', 70) . '1'));
+    }
+
+    public function testShouldWatermarkPageMatchesSpec(): void
+    {
+        // Blank or "all" matches every positive page
+        self::assertTrue(WatermarkText::shouldWatermarkPage(1, ''));
+        self::assertTrue(WatermarkText::shouldWatermarkPage(42, 'all'));
+        self::assertFalse(WatermarkText::shouldWatermarkPage(0, ''));
+
+        // Single, list, and range
+        self::assertTrue(WatermarkText::shouldWatermarkPage(1, '1, 3-5, 8'));
+        self::assertFalse(WatermarkText::shouldWatermarkPage(2, '1, 3-5, 8'));
+        self::assertTrue(WatermarkText::shouldWatermarkPage(3, '1, 3-5, 8'));
+        self::assertTrue(WatermarkText::shouldWatermarkPage(4, '1, 3-5, 8'));
+        self::assertTrue(WatermarkText::shouldWatermarkPage(5, '1, 3-5, 8'));
+        self::assertFalse(WatermarkText::shouldWatermarkPage(6, '1, 3-5, 8'));
+        self::assertTrue(WatermarkText::shouldWatermarkPage(8, '1, 3-5, 8'));
+    }
+
+    public function testResolvePagesPrefersProductOverrideAndSupportsAll(): void
+    {
+        self::assertSame('1, 3-5', WatermarkText::resolvePages('1', '1, 3-5'));
+        self::assertSame('1', WatermarkText::resolvePages('1', null));
+        self::assertSame('1', WatermarkText::resolvePages('1', '   '));
+        self::assertSame('', WatermarkText::resolvePages('1-3', 'all'));
+        self::assertSame('', WatermarkText::resolvePages('ALL', null));
+    }
 }

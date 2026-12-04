@@ -8,6 +8,7 @@ use Craft;
 use craft\base\Component;
 use craft\helpers\Db;
 use DateTime;
+use roogul\handoff\errors\WebhookBusyException;
 use roogul\handoff\Plugin;
 use roogul\handoff\records\WebhookEventRecord;
 use roogul\handoff\stripe\MappedWebhook;
@@ -22,6 +23,9 @@ use yii\web\BadRequestHttpException;
 
 class Webhooks extends Component
 {
+    /** Longer than PHP's max_execution_time plus the Stripe client's worst-case retries. */
+    private const CLAIM_STALE_SECONDS = 300;
+
     public function handle(string $payload, ?string $signature): void
     {
         $secret = Plugin::getInstance()->getSettings()->parsedWebhookSecret();
@@ -48,12 +52,15 @@ class Webhooks extends Component
         try {
             $this->dispatch($mapped);
             $record->processedAt = Db::prepareDateForDb(new DateTime());
+            $record->claimedAt = null;
             $record->error = null;
             $record->save(false);
         } catch (Throwable $e) {
             $firstFailure = $record->error === null || $record->error === '';
             $record->error = mb_substr($e->getMessage(), 0, 2000);
             $record->processedAt = null;
+            // Release the claim so Stripe's next delivery can retry straight away.
+            $record->claimedAt = null;
             $record->save(false);
             Craft::error($e->getMessage(), __METHOD__);
             if ($firstFailure) {
@@ -67,6 +74,21 @@ class Webhooks extends Component
         }
     }
 
+    /**
+     * Deletes processed webhook rows older than $days. Runs from Craft's garbage collection.
+     * Stripe stops retrying an event after three days, so anything well past that is history.
+     */
+    public function prune(int $days = 90): int
+    {
+        $cutoff = Db::prepareDateForDb((new DateTime())->modify('-' . max(7, $days) . ' days'));
+
+        return Db::delete(WebhookEventRecord::tableName(), [
+            'and',
+            ['<', 'dateCreated', $cutoff],
+            ['not', ['processedAt' => null]],
+        ]);
+    }
+
     private function alreadyProcessed(string $eventId): bool
     {
         $row = WebhookEventRecord::findOne(['stripeEventId' => $eventId]);
@@ -74,27 +96,49 @@ class Webhooks extends Component
         return $row !== null && $row->processedAt !== null && ($row->error === null || $row->error === '');
     }
 
+    /**
+     * Claims the event for this request. Returns null when it has already been processed, and
+     * throws WebhookBusyException when another request holds a fresh claim on it.
+     *
+     * The claim is a single conditional UPDATE, so two concurrent deliveries of one event can
+     * never both dispatch it. A claim older than CLAIM_STALE_SECONDS is treated as abandoned
+     * (for example a PHP worker killed mid-request) and can be taken over.
+     */
     private function claim(MappedWebhook $mapped): ?WebhookEventRecord
     {
-        $existing = WebhookEventRecord::findOne(['stripeEventId' => $mapped->eventId]);
-        if ($existing) {
-            if ($existing->processedAt !== null && ($existing->error === null || $existing->error === '')) {
-                return null;
-            }
-            $existing->type = $mapped->type;
-            return $existing;
-        }
-
+        $now = new DateTime();
         $record = new WebhookEventRecord();
         $record->stripeEventId = $mapped->eventId;
         $record->type = $mapped->type;
+        $record->claimedAt = Db::prepareDateForDb($now);
         try {
             $record->save(false);
+            return $record;
         } catch (IntegrityException) {
+            // The row exists already: a retry, or a concurrent duplicate delivery.
+        }
+
+        $stale = Db::prepareDateForDb((clone $now)->modify('-' . self::CLAIM_STALE_SECONDS . ' seconds'));
+        $claimed = Craft::$app->getDb()->createCommand()->update(
+            WebhookEventRecord::tableName(),
+            ['claimedAt' => Db::prepareDateForDb($now), 'type' => $mapped->type],
+            [
+                'and',
+                ['stripeEventId' => $mapped->eventId],
+                ['processedAt' => null],
+                ['or', ['claimedAt' => null], ['<', 'claimedAt', $stale]],
+            ],
+        )->execute();
+
+        $existing = WebhookEventRecord::findOne(['stripeEventId' => $mapped->eventId]);
+        if ($claimed === 1 && $existing !== null) {
+            return $existing;
+        }
+        if ($existing !== null && $existing->processedAt !== null) {
             return null;
         }
 
-        return $record;
+        throw new WebhookBusyException('Stripe event ' . $mapped->eventId . ' is being processed by another request.');
     }
 
     private function dispatch(MappedWebhook $mapped): void

@@ -31,7 +31,7 @@ class DownloadsController extends Controller
 
     private function attempt(callable $callback): Response
     {
-        if (!RateLimit::allowClient('download', 60, 600)) {
+        if (!RateLimit::allowClient('download', 300, 600)) {
             return $this->denied('unknown', 429);
         }
         try {
@@ -76,6 +76,8 @@ class DownloadsController extends Controller
             ),
         ];
 
+        // The URL holds a download token or thanks gate.
+        $this->response->getHeaders()->set('Referrer-Policy', 'no-referrer');
         return Plugin::getInstance()->renderStorefront('handoff/download-denied', 'handoff-by-roogul/download-denied', [
             'reason' => $reason,
             'message' => $explanations[$reason] ?? $explanations['unknown'],

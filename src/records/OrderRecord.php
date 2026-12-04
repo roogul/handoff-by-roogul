@@ -29,6 +29,7 @@ use craft\db\ActiveRecord;
  * @property bool $needsReview
  * @property string|null $reviewReason
  * @property string|null $disputedAt
+ * @property string|null $pendingEffects JSON list of follow-up work still owed (OrderEffects)
  */
 class OrderRecord extends ActiveRecord
 {

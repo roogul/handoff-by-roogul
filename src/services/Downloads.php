@@ -107,10 +107,40 @@ class Downloads extends Component
             }
         }
 
+        // All tokens rotate together or not at all, so a failure never leaves a mix of old and
+        // new links (SendOrderEmailJob retries a failed rotation from scratch).
+        $transaction = Craft::$app->getDb()->beginTransaction();
+        try {
+            $links = $this->rotateLinks($order, $resetExpiry);
+            $transaction->commit();
+        } catch (\Throwable $e) {
+            $transaction->rollBack();
+            throw $e;
+        }
+
+        return $links;
+    }
+
+    /**
+     * @return array{accessToken: string, orderUrl: string, files: list<array<string, mixed>>}
+     */
+    private function rotateLinks(Order $order, bool $resetExpiry): array
+    {
         $accessToken = Token::generate();
+        $previousHash = $order->accessTokenHash;
+        $previousCipher = $order->accessTokenCipher;
         $order->accessTokenHash = Token::hash($accessToken);
         $order->accessTokenCipher = Secret::seal($accessToken);
-        Craft::$app->getElements()->saveElement($order, false);
+        try {
+            // Tokens aren't searchable, so skip the search index: re-indexing inside this
+            // transaction would hold searchindex locks that concurrent rotations deadlock on.
+            Craft::$app->getElements()->saveElement($order, false, true, false);
+        } catch (\Throwable $e) {
+            // Keep the in-memory order in step with the rolled-back row.
+            $order->accessTokenHash = $previousHash;
+            $order->accessTokenCipher = $previousCipher;
+            throw $e;
+        }
 
         $files = [];
         foreach ($this->grantsForOrder((int)$order->id) as $grant) {
@@ -254,6 +284,12 @@ class Downloads extends Component
             throw new DownloadDeniedException((string)$decision->reason, 403);
         }
 
+        // HEAD requests (link checkers, mail scanners, download managers probing the size)
+        // get the headers without using up a download.
+        if (Craft::$app->getRequest()->getIsHead()) {
+            return $this->headResponse($grant);
+        }
+
         $updated = Craft::$app->getDb()->createCommand()->update('{{%shop_downloads}}', [
             'downloadCount' => new Expression('[[downloadCount]] + 1'),
             'lastDownloadedAt' => Db::prepareDateForDb(new DateTime()),
@@ -317,6 +353,7 @@ class Downloads extends Component
             ->where(['id' => $grant['orderLineId'] ?? 0])
             ->scalar();
         $productPosition = null;
+        $productPages = null;
         if ($entryId) {
             $entry = \craft\elements\Entry::find()->id((int)$entryId)->status(null)->one();
             $product = $entry ? Plugin::getInstance()->products->value($entry) : null;
@@ -324,6 +361,7 @@ class Downloads extends Component
                 $productMode = $product->pdfWatermarkMode;
                 $productTemplate = $product->pdfWatermarkText;
                 $productPosition = $product->pdfWatermarkPosition;
+                $productPages = $product->pdfWatermarkPages;
             }
         }
 
@@ -339,16 +377,17 @@ class Downloads extends Component
 
         $footer = WatermarkText::render($template, (string)$order->reference);
         $position = WatermarkText::resolvePosition((string)$settings->pdfWatermarkPosition, $productPosition);
+        $pages = WatermarkText::resolvePages((string)$settings->pdfWatermarkPages, $productPages);
 
         // Key on the asset's identity, not on a temp copy, so repeat downloads hit the same file.
         $fingerprint = $asset->id . '|' . ($asset->dateModified?->getTimestamp() ?? 0) . '|' . (int)$asset->size;
         $watermark = Plugin::getInstance()->pdfWatermark;
-        $targetPath = $watermark->cachePathFor((int)$grant['id'], $footer, $position, $fingerprint);
+        $targetPath = $watermark->cachePathFor((int)$grant['id'], $footer, $position, $fingerprint, $pages);
 
         if (!$watermark->isCached($targetPath)) {
             $tempPath = $asset->getCopyOfFile();
             try {
-                $stamped = $watermark->stampToCache($tempPath, $targetPath, $footer, $position);
+                $stamped = $watermark->stampToCache($tempPath, $targetPath, $footer, $position, $pages);
             } finally {
                 @unlink($tempPath);
             }
@@ -366,6 +405,31 @@ class Downloads extends Component
             ->set('X-Content-Type-Options', 'nosniff');
 
         return $response->sendFile($stampedPath, $asset->filename, ['mimeType' => 'application/pdf']);
+    }
+
+    /** @param array<string, mixed> $grant */
+    private function headResponse(array $grant): Response
+    {
+        $asset = !empty($grant['assetId'])
+            ? Asset::find()->id((int)$grant['assetId'])->status(null)->one()
+            : null;
+        if (!$asset instanceof Asset) {
+            throw new DownloadDeniedException('missing', 404);
+        }
+
+        // A watermarked PDF is a different size from the stored file, so PDFs get no length.
+        $length = (int)$asset->size > 0 && strtolower((string)$asset->extension) !== 'pdf' ? (int)$asset->size : null;
+        $response = Craft::$app->getResponse();
+        $response->format = Response::FORMAT_RAW;
+        $response->content = '';
+        $response->setDownloadHeaders($asset->getFilename(), $asset->getMimeType() ?: 'application/octet-stream', false, $length);
+        $response->getHeaders()
+            ->set('Accept-Ranges', 'bytes')
+            ->set('Cache-Control', 'private, no-store')
+            ->set('Pragma', 'no-cache')
+            ->set('X-Robots-Tag', 'noindex, nofollow');
+
+        return $response;
     }
 
     private function streamAsset(Asset $asset): Response

@@ -97,9 +97,14 @@ class DiscountsController extends Controller
         $discount->percentOff = $rawPercent !== '' && is_numeric($rawPercent) ? (float)$rawPercent : null;
 
         $rawAmount = trim((string)$this->request->getBodyParam('amountOff', ''));
-        $discount->amountOff = $rawAmount !== '' && is_numeric($rawAmount)
-            ? Money::toMinor((float)$rawAmount, $currency)
-            : null;
+        $discount->amountOff = null;
+        if ($rawAmount !== '') {
+            try {
+                $discount->amountOff = Money::toMinor($rawAmount, $currency);
+            } catch (\InvalidArgumentException) {
+                // Left null; the model's validation asks for a valid amount.
+            }
+        }
 
         $rawEligible = $this->request->getBodyParam('eligibleEntryIds', []);
         $discount->eligibleEntryIds = is_array($rawEligible)

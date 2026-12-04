@@ -327,7 +327,17 @@
                 { label: 'Header (top margin)'|t('handoff-by-roogul'), value: 'header' },
                 { label: 'Diagonal (across the page, 75% opacity)'|t('handoff-by-roogul'), value: 'diagonal' },
             ],
-            instructions: 'Diagonal is harder to crop out than a margin footer. It applies to every watermarked PDF.'|t('handoff-by-roogul'),
+            instructions: 'Diagonal is harder to crop out than a margin footer. Can be overridden per product.'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.textField({
+            label: 'Watermark pages'|t('handoff-by-roogul'),
+            id: 'pdfWatermarkPages',
+            name: 'settings[pdfWatermarkPages]',
+            value: settings.pdfWatermarkPages,
+            maxlength: 120,
+            placeholder: 'All pages'|t('handoff-by-roogul'),
+            errors: settings.getErrors('pdfWatermarkPages'),
+            instructions: 'Leave blank to watermark every page. Accepts single pages, comma-separated lists, or ranges (e.g. 1, 3-5, 8). Can be overridden per product.'|t('handoff-by-roogul'),
         }) }}
     {% elseif selectedTab == 'consent' %}
         <p class="warning">{{ 'This is not legal advice. You are responsible for your own terms. Set the Terms of Service URL in Stripe before selling.'|t('handoff-by-roogul') }}</p>
@@ -623,6 +633,9 @@
             </section>
             <section class="pane">
                 <h2>{{ 'Product sync'|t('handoff-by-roogul') }}</h2>
+                {% if health.staleTaxBehavior ?? 0 %}
+                    <p class="warning">{{ '{count, plural, =1{One product still has} other{# products still have}} Stripe Prices with the old tax behaviour. The queue re-syncs them; if this doesn’t clear, run php craft handoff-by-roogul/sync.'|t('handoff-by-roogul', { count: health.staleTaxBehavior }) }}</p>
+                {% endif %}
                 {% if health.syncErrors %}
                     <ul>
                         {% for row in health.syncErrors %}

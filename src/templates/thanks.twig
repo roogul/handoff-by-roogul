@@ -78,6 +78,15 @@
 <script>
 (function () {
     var key = 'handoff-thanks-' + {{ sessionId|json_encode|raw }};
+    var retryAfter = {{ (retryAfter ?? 0)|number_format(0, '.', '') }};
+    if (retryAfter > 0) {
+        // Rate-limited: this page can't show the order until the limit resets, even once it
+        // exists. Reload once after that (with jitter so shared IPs don't all return together),
+        // and give the next load its own full 30 seconds of polling.
+        sessionStorage.removeItem(key);
+        window.setTimeout(function () { window.location.reload(); }, retryAfter * 1000 + 1000 + Math.floor(Math.random() * 3000));
+        return;
+    }
     var started = Number(sessionStorage.getItem(key) || Date.now());
     sessionStorage.setItem(key, String(started));
     var heading = document.getElementById('shop-heading');

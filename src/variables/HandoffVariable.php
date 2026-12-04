@@ -20,6 +20,8 @@ class HandoffVariable
      * including when it is disabled, unsynced, or priced at zero.
      * Posts to the offer start action, which skips to Stripe when there are no upsells.
      *
+     * The `label` option is HTML (so it can hold an icon). Escape anything built from content.
+     *
      * @param array{label?: string, class?: string} $options
      */
     public function buyForm(mixed $entry, array $options = []): Markup
@@ -57,6 +59,7 @@ class HandoffVariable
     /**
      * Renders an "Add to cart" form. Returns an empty string when the entry is not currently
      * sellable. Buyers check out from the cart page, so this does not go to Stripe directly.
+     * The `label` option is HTML, as for buyForm().
      *
      * @param array{label?: string, class?: string} $options
      */

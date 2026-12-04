@@ -23,8 +23,16 @@
         {% if dropped %}
             <p class="ho-note" role="alert">{{ 'Some items are no longer available and have been removed from your cart.'|t('handoff-by-roogul') }}</p>
         {% endif %}
+        {% set pendingItems = pendingItems ?? [] %}
+        {% if pending ?? 0 %}
+            {% if items|length %}
+                <p class="ho-note" role="status">{{ 'Prices for some items in your cart are being updated. Check out again in a moment, or remove them to check out now.'|t('handoff-by-roogul') }}</p>
+            {% else %}
+                <p class="ho-note" role="status">{{ 'Prices for the items in your cart are being updated. Check out again in a moment.'|t('handoff-by-roogul') }}</p>
+            {% endif %}
+        {% endif %}
 
-        {% if items|length %}
+        {% if items|length or pendingItems|length %}
             <p class="ho-lede">{{ 'Digital downloads. Each item is one copy. Tax and any promotion codes are applied on the next step.'|t('handoff-by-roogul') }}</p>
 
             <section class="ho-section">
@@ -58,6 +66,19 @@
                             {% endif %}
                         </div>
                     {% endfor %}
+                    {% for item in pendingItems %}
+                        <div class="ho-table__row ho-table__row--pending">
+                            <div class="ho-table__desc">
+                                <p class="ho-table__title"><a href="{{ item.url }}">{{ item.title }}</a></p>
+                                <form method="post" action="{{ actionUrl('handoff-by-roogul/cart/remove') }}" class="ho-cart-remove">
+                                    {{ csrfInput() }}
+                                    {{ hiddenInput('entryId', item.id) }}
+                                    <button type="submit" class="ho-link">{{ 'Remove'|t('handoff-by-roogul') }}</button>
+                                </form>
+                            </div>
+                            <div class="ho-table__amount">{{ 'Price updating'|t('handoff-by-roogul') }}</div>
+                        </div>
+                    {% endfor %}
                 </div>
             </section>
 
@@ -65,7 +86,7 @@
                 <div class="ho-totals">
                     <div class="ho-total-row ho-total-row--sum">
                         <p class="ho-total-row__label">{{ 'Subtotal'|t('handoff-by-roogul') }}</p>
-                        <p class="ho-total-row__value">{{ total }}</p>
+                        <p class="ho-total-row__value">{{ items|length ? total : 'Price updating'|t('handoff-by-roogul') }}</p>
                     </div>
                 </div>
 

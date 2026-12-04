@@ -8,23 +8,29 @@ use Craft;
 use craft\base\Element;
 use craft\base\Model;
 use craft\base\Plugin as BasePlugin;
+use craft\controllers\AppController;
 use craft\elements\Entry;
+use craft\events\ConfigEvent;
 use craft\events\PluginEvent;
 use craft\events\RegisterComponentTypesEvent;
 use craft\events\RegisterUrlRulesEvent;
 use craft\events\RegisterUserPermissionsEvent;
 use craft\helpers\ElementHelper;
+use craft\helpers\Queue as QueueHelper;
 use craft\helpers\UrlHelper;
 use craft\services\Elements;
 use craft\services\Fields;
+use craft\services\Gc;
 use craft\services\Plugins;
 use craft\services\UserPermissions;
+use craft\web\Controller as WebController;
 use craft\web\twig\variables\CraftVariable;
 use craft\web\UrlManager;
 use craft\web\Response;
 use craft\web\View;
 use roogul\handoff\elements\Order;
 use roogul\handoff\fields\DigitalProductField;
+use roogul\handoff\jobs\ResyncTaxBehaviorJob;
 use roogul\handoff\domain\StorefrontRoutes;
 use roogul\handoff\models\Settings;
 use roogul\handoff\records\ConsentVersionRecord;
@@ -41,7 +47,11 @@ use roogul\handoff\services\PdfWatermark;
 use roogul\handoff\services\Products;
 use roogul\handoff\services\Webhooks;
 use roogul\handoff\variables\HandoffVariable;
+use yii\base\ActionEvent;
+use yii\base\Application;
+use yii\base\Controller;
 use yii\base\Event;
+use yii\web\ForbiddenHttpException;
 
 /**
  * @property Products $products
@@ -60,7 +70,12 @@ use yii\base\Event;
  */
 class Plugin extends BasePlugin
 {
-    public string $schemaVersion = '1.9.0';
+    public string $schemaVersion = '1.10.2';
+
+    /** Cache key held while a ResyncTaxBehaviorJob is waiting, so pushes don't pile up. */
+    public const TAX_RESYNC_PENDING_KEY = 'handoff-by-roogul:tax-resync-pending';
+
+    private bool $taxResyncScheduled = false;
     public bool $hasCpSettings = true;
     public bool $hasCpSection = true;
 
@@ -94,6 +109,32 @@ class Plugin extends BasePlugin
         Event::on(Elements::class, Elements::EVENT_REGISTER_ELEMENT_TYPES, function(RegisterComponentTypesEvent $event) {
             $event->types[] = Order::class;
         });
+        // Stripe Prices carry their tax behaviour, so a change needs new Prices for every product.
+        // Project config fires this for CP saves and for deploys (`craft up`, project-config/apply),
+        // which never call afterSaveSettings(). Craft reports changes at the settings level, so the
+        // handler listens there and compares the one key. The first save of the plugin's settings
+        // is an add rather than an update; until then the plugin ran on the model defaults.
+        $taxChanged = function(ConfigEvent $event) {
+            $old = is_array($event->oldValue) ? ($event->oldValue['taxBehavior'] ?? null) : null;
+            $old = is_string($old) && $old !== '' ? $old : (new Settings())->taxBehavior;
+            $new = is_array($event->newValue) ? ($event->newValue['taxBehavior'] ?? null) : null;
+            if (!is_string($new) || $new === '' || $new === $old) {
+                return;
+            }
+            // A config/handoff-by-roogul.php (or `pluginConfigs`) override wins over project
+            // config, so this value isn't the one in use. See README: run
+            // `php craft handoff-by-roogul/sync` instead.
+            if (
+                isset(Craft::$app->getPlugins()->pluginConfigs[$this->handle]['settings']['taxBehavior'])
+                || array_key_exists('taxBehavior', Craft::$app->getConfig()->getConfigFromFile($this->handle))
+            ) {
+                return;
+            }
+            $this->scheduleTaxResync();
+        };
+        $settingsPath = 'plugins.' . $this->handle . '.settings';
+        Craft::$app->getProjectConfig()->onAdd($settingsPath, $taxChanged);
+        Craft::$app->getProjectConfig()->onUpdate($settingsPath, $taxChanged);
         Event::on(UserPermissions::class, UserPermissions::EVENT_REGISTER_PERMISSIONS, function(RegisterUserPermissionsEvent $event) {
             $event->permissions[] = [
                 'heading' => 'Handoff by ROOGUL',
@@ -135,6 +176,26 @@ class Plugin extends BasePlugin
                 $event->rules[StorefrontRoutes::DEFAULT_PREFIX . '/' . $page] = 'handoff-by-roogul/orders/not-found';
             }
         });
+        // Craft's element index, selector, search, render-elements, relational-field and condition
+        // endpoints accept any element type and only require control panel access. Refuse any
+        // request that names the Order type from users who lack the order permissions.
+        // OrderQuery backs this up for nested configs (see Order::hiddenFromCurrentRequest()).
+        Event::on(WebController::class, Controller::EVENT_BEFORE_ACTION, function(ActionEvent $event) {
+            $request = Craft::$app->getRequest();
+            if ($request->getIsConsoleRequest() || Craft::$app->getUser()->getIsGuest()) {
+                return;
+            }
+            $elements = $event->action->controller instanceof AppController ? $request->getBodyParam('elements') : null;
+            if (Order::isRequestedType($request->getParam('elementType'), $elements) && !Order::currentUserCanView()) {
+                throw new ForbiddenHttpException('User is not permitted to view orders.');
+            }
+        });
+        Event::on(Gc::class, Gc::EVENT_RUN, function() {
+            $this->webhooks->prune();
+            // Catches a tax change the handler above missed: made while the plugin was disabled,
+            // or whose re-sync couldn't be queued.
+            $this->queueTaxResyncIfNeeded();
+        });
         Event::on(CraftVariable::class, CraftVariable::EVENT_INIT, function(Event $event) {
             $event->sender->set('handoff', HandoffVariable::class);
         });
@@ -174,12 +235,123 @@ class Plugin extends BasePlugin
         Event::on(Plugins::class, Plugins::EVENT_AFTER_ENABLE_PLUGIN, function(PluginEvent $event) {
             if ($event->plugin === $this) {
                 $this->flagSetupRedirect();
+                // A disabled plugin has no handlers, so a tax change made meanwhile went unnoticed.
+                $this->scheduleTaxResync();
+            }
+        });
+        // Once per project-config version, after the request: catches a tax change that no
+        // handler above saw, such as one deployed while the plugin was disabled and then enabled
+        // through project config (which fires no enable event), or a re-sync that couldn't be
+        // queued. One cache read per request; the check itself runs only when the version moves.
+        Craft::$app->on(Application::EVENT_AFTER_REQUEST, function() {
+            try {
+                // A change this request made is already being queued.
+                if ($this->taxResyncScheduled || !Craft::$app->getIsInstalled() || Craft::$app->getUpdates()->getIsUpdatePending()) {
+                    return;
+                }
+                $cache = Craft::$app->getCache();
+                $key = 'handoff-by-roogul:tax-check:' . Craft::$app->getInfo()->configVersion;
+                // Read first: on DbCache, add() of an existing key is a failing INSERT and a
+                // logged warning, which would happen on every request.
+                if ($cache->get($key) === false && $cache->add($key, true, 30 * 86400)) {
+                    $this->queueTaxResyncIfNeeded();
+                }
+            } catch (\Throwable $e) {
+                Craft::warning('Could not check products for an outdated tax behaviour: ' . $e->getMessage(), __METHOD__);
             }
         });
 
         Craft::$app->onInit(function() {
             $this->handleSetupSignals();
         });
+    }
+
+    /**
+     * Queues ResyncTaxBehaviorJob once this request has finished, at most once per request.
+     *
+     * Not straight away: a project-config change is only written to the database when the
+     * request ends (ProjectConfig::flush() runs first, at the start of EVENT_AFTER_REQUEST). A
+     * worker that picked the job up sooner would load the old tax behaviour, re-sync nothing and
+     * leave the products on their old Prices. The job reads the stored setting when it runs.
+     */
+    public function scheduleTaxResync(): void
+    {
+        if ($this->taxResyncScheduled) {
+            return;
+        }
+        $this->taxResyncScheduled = true;
+        Craft::$app->on(Application::EVENT_AFTER_REQUEST, function() {
+            try {
+                $this->pushTaxResync();
+            } catch (\Throwable $e) {
+                Craft::error('Could not queue a product re-sync after a tax behaviour change: ' . $e->getMessage() . ' Run `php craft handoff-by-roogul/sync`.', __METHOD__);
+            }
+        });
+    }
+
+    /** Queues ResyncTaxBehaviorJob if any synced product has Prices with another tax behaviour. */
+    public function queueTaxResyncIfNeeded(): void
+    {
+        try {
+            $current = $this->products->currentTaxBehavior();
+            // A re-sync to this value has queued its product syncs, which haven't all run yet.
+            if (Craft::$app->getCache()->get(Products::taxResyncBatchKey($current)) !== false) {
+                return;
+            }
+            if ($this->products->hasStaleTaxBehavior($current)) {
+                $this->pushTaxResync();
+            }
+        } catch (\Throwable $e) {
+            Craft::error('Could not check products for an outdated tax behaviour: ' . $e->getMessage(), __METHOD__);
+        }
+    }
+
+    /**
+     * Pushes ResyncTaxBehaviorJob unless one is already waiting. The waiting job reads the
+     * stored setting when it starts, so it covers any change made before then.
+     *
+     * The marker holds the job's ID and is trusted only while the queue still has that job
+     * waiting: a job that was released, or run by a worker that doesn't share this cache,
+     * mustn't block the next change.
+     */
+    private function pushTaxResync(): void
+    {
+        $cache = Craft::$app->getCache();
+        // 'pushing' can't be checked against the queue, so it only covers the moment it takes to
+        // push. A job ID can be, so it's kept for as long as the queue might leave the job
+        // waiting (a stopped worker, a long backlog): an expired marker would let every later
+        // check push another job, and each would re-queue every stale product.
+        if (!$cache->add(self::TAX_RESYNC_PENDING_KEY, 'pushing', 300)) {
+            $marker = $cache->get(self::TAX_RESYNC_PENDING_KEY);
+            if ($marker === 'pushing' || (is_string($marker) && $this->queueJobIsWaiting($marker))) {
+                Craft::info('A tax-behaviour re-sync is already waiting in the queue.', __METHOD__);
+                return;
+            }
+        }
+        try {
+            $id = QueueHelper::push(new ResyncTaxBehaviorJob());
+            if ($id !== null && $id !== '') {
+                $cache->set(self::TAX_RESYNC_PENDING_KEY, (string)$id, 30 * 86400);
+            } else {
+                // Nothing to check later (a driver that returns no ID), so don't block the next
+                // change. Duplicates are cheap: product syncs skip products that have caught up.
+                $cache->delete(self::TAX_RESYNC_PENDING_KEY);
+            }
+        } catch (\Throwable $e) {
+            $cache->delete(self::TAX_RESYNC_PENDING_KEY);
+            throw $e;
+        }
+    }
+
+    private function queueJobIsWaiting(string $id): bool
+    {
+        try {
+            return Craft::$app->getQueue()->status($id) === \yii\queue\Queue::STATUS_WAITING;
+        } catch (\Throwable) {
+            // The queue can't say (for example a driver without status lookups): push again.
+            // Duplicates are cheap, since each product sync skips products that have caught up.
+            return false;
+        }
     }
 
     /** The URL prefix for storefront pages, for example "handoff" or "shop". */

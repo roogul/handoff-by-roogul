@@ -6,6 +6,7 @@ namespace roogul\handoff\validators;
 
 use Craft;
 use craft\elements\Asset;
+use roogul\handoff\domain\Money;
 use roogul\handoff\domain\ProductKind;
 use roogul\handoff\models\DigitalProduct;
 use roogul\handoff\Plugin;
@@ -38,6 +39,14 @@ class DigitalProductValidator extends Validator
             $this->addError($model, $attribute, Craft::t('handoff-by-roogul', 'Set a price.'));
         } elseif ($value->price < 1) {
             $this->addError($model, $attribute, Craft::t('handoff-by-roogul', 'Price must be greater than zero. Free products are not part of this version.'));
+        } else {
+            $currency = strtoupper($value->currency ?: Plugin::getInstance()->getSettings()->currency);
+            $max = Money::maxAmount($currency);
+            if ($value->price > $max) {
+                $this->addError($model, $attribute, Craft::t('handoff-by-roogul', 'Prices can be up to {max}.', [
+                    'max' => Money::format($max, $currency),
+                ]));
+            }
         }
 
         if ($value->offerPrice !== null) {

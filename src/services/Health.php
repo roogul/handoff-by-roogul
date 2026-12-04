@@ -43,6 +43,7 @@ class Health extends Component
             'lastWebhook' => $last,
             'webhookErrors' => $errors,
             'syncErrors' => $syncErrors,
+            'staleTaxBehavior' => Plugin::getInstance()->products->staleTaxBehaviorCount(Plugin::getInstance()->products->currentTaxBehavior()),
             'stripe' => $this->cachedProbe(),
         ];
     }

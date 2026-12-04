@@ -6,6 +6,7 @@ namespace roogul\handoff\web;
 
 use craft\elements\Asset;
 use DateTimeImmutable;
+use DateTimeZone;
 use roogul\handoff\domain\DownloadPolicy;
 use roogul\handoff\domain\Entitlement;
 use roogul\handoff\domain\Money;
@@ -24,9 +25,10 @@ final class OrderPresenter
     {
         $lines = OrderLineRecord::find()->where(['orderId' => $order->id])->all();
         $grants = Plugin::getInstance()->downloads->grantsForOrder((int)$order->id);
-        $grantsByAsset = [];
+        // Grants are per order line, so two lines that deliver the same file each have their own.
+        $grantsByLineAsset = [];
         foreach ($grants as $grant) {
-            $grantsByAsset[(int)($grant['assetId'] ?? 0)] = $grant;
+            $grantsByLineAsset[(int)($grant['orderLineId'] ?? 0)][(int)($grant['assetId'] ?? 0)] = $grant;
         }
 
         $policy = new DownloadPolicy();
@@ -38,7 +40,7 @@ final class OrderPresenter
             $files = [];
             foreach ($ids as $assetId) {
                 $assetId = (int)$assetId;
-                $grant = $grantsByAsset[$assetId] ?? null;
+                $grant = $grantsByLineAsset[(int)$line->id][$assetId] ?? null;
                 $asset = $assetId ? Asset::find()->id($assetId)->status(null)->one() : null;
                 $available = false;
                 $reason = null;
@@ -164,7 +166,9 @@ final class OrderPresenter
         if (!is_string($value) || $value === '') {
             return null;
         }
-        $date = date_create_immutable($value);
+        // Stored in UTC, like every Craft date column. Parsing in the system timezone would shift
+        // the expiry by the site's UTC offset.
+        $date = date_create_immutable($value, new DateTimeZone('UTC'));
 
         return $date instanceof DateTimeImmutable ? $date : null;
     }

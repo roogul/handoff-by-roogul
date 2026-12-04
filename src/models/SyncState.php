@@ -23,4 +23,22 @@ final class SyncState
         public readonly ?int $syncedSalePrice = null,
     ) {
     }
+
+    /** The same Stripe state, marked as an error. */
+    public function withError(string $error): self
+    {
+        return new self(
+            $this->stripeProductId,
+            $this->stripePriceId,
+            $this->syncedPrice,
+            $this->syncedCurrency,
+            $this->syncedTaxBehavior,
+            'error',
+            mb_substr($error, 0, 1000),
+            $this->stripeOfferPriceId,
+            $this->syncedOfferPrice,
+            $this->stripeSalePriceId,
+            $this->syncedSalePrice,
+        );
+    }
 }

@@ -58,6 +58,10 @@ class Discount extends Model
         }
         if ($this->amountOff === null || $this->amountOff <= 0) {
             $this->addError($attribute, Craft::t('handoff-by-roogul', 'Enter a discount amount greater than 0.'));
+        } elseif ($this->amountOff > Money::maxAmount((string)$this->currency)) {
+            $this->addError($attribute, Craft::t('handoff-by-roogul', 'Discount amounts can be up to {max}.', [
+                'max' => Money::format(Money::maxAmount((string)$this->currency), (string)$this->currency),
+            ]));
         }
     }
 

@@ -41,6 +41,8 @@ class DigitalProduct extends Model
     public ?string $pdfWatermarkText = null;
     /** Optional position override (header | footer | diagonal) for this product; null inherits global. */
     public ?string $pdfWatermarkPosition = null;
+    /** Optional page selection override (e.g. "1, 3-5" or "all") for this product; null inherits global. */
+    public ?string $pdfWatermarkPages = null;
     public ?int $offerPrice = null;
     /** @var list<int> */
     public array $upsellEntryIds = [];
@@ -101,6 +103,7 @@ class DigitalProduct extends Model
         $product->pdfWatermarkText = self::nullableString($value['pdfWatermarkText'] ?? null);
         $wmPos = strtolower(trim((string)($value['pdfWatermarkPosition'] ?? '')));
         $product->pdfWatermarkPosition = in_array($wmPos, WatermarkText::POSITIONS, true) ? $wmPos : null;
+        $product->pdfWatermarkPages = self::nullableString($value['pdfWatermarkPages'] ?? null);
         $product->offerPrice = self::nullableInt($value['offerPrice'] ?? null);
         $product->upsellEntryIds = self::idList($value['upsells'] ?? $value['upsellEntryIds'] ?? []);
         $product->salePrice = self::nullableInt($value['salePrice'] ?? null);
@@ -174,6 +177,8 @@ class DigitalProduct extends Model
         $product->pdfWatermarkText = $wmText !== '' ? $wmText : null;
         $wmPos = strtolower(trim((string)($posted['pdfWatermarkPosition'] ?? '')));
         $product->pdfWatermarkPosition = in_array($wmPos, WatermarkText::POSITIONS, true) ? $wmPos : null;
+        $wmPages = trim((string)($posted['pdfWatermarkPages'] ?? ''));
+        $product->pdfWatermarkPages = $wmPages !== '' ? $wmPages : null;
 
         if ($product->kind === ProductKind::SESSION) {
             // A session has no files or download settings, so anything posted for them is dropped.
@@ -183,6 +188,7 @@ class DigitalProduct extends Model
             $product->pdfWatermarkMode = WatermarkText::MODE_INHERIT;
             $product->pdfWatermarkText = null;
             $product->pdfWatermarkPosition = null;
+            $product->pdfWatermarkPages = null;
         }
 
         return $product;
@@ -245,6 +251,37 @@ class DigitalProduct extends Model
             && !$this->saleEnabled
             && $this->saleStartsAt === null
             && $this->saleEndsAt === null;
+    }
+
+    /**
+     * Whether the synced Stripe Prices still charge what this product shows. After an edit the
+     * field holds the new amounts at once, but the Stripe Prices change only when the sync job
+     * has run. Until then checkout would charge the old amount, so the product isn't sold.
+     * Unknown snapshot values (null, from older installs) are not treated as a mismatch.
+     * Pass a null tax behaviour to skip that comparison.
+     */
+    public function syncedPricesMatch(string $currency, ?string $taxBehavior, ?DateTimeInterface $now = null): bool
+    {
+        if ($this->syncedPrice !== $this->price) {
+            return false;
+        }
+        if ($this->syncedCurrency !== null && strcasecmp($this->syncedCurrency, $currency) !== 0) {
+            return false;
+        }
+        if ($taxBehavior !== null && $this->syncedTaxBehavior !== null && $this->syncedTaxBehavior !== $taxBehavior) {
+            return false;
+        }
+        if ($this->isOnSale($now) && $this->syncedSalePrice !== $this->salePrice) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /** Whether the synced Offer Price (if any) still matches the Offer price shown. */
+    public function syncedOfferPriceMatches(): bool
+    {
+        return $this->offerPrice === null || $this->syncedOfferPrice === $this->offerPrice;
     }
 
     public function isOnSale(?DateTimeInterface $now = null): bool
@@ -372,6 +409,7 @@ class DigitalProduct extends Model
             'pdfWatermarkMode' => $this->pdfWatermarkMode,
             'pdfWatermarkText' => $this->pdfWatermarkText,
             'pdfWatermarkPosition' => $this->pdfWatermarkPosition,
+            'pdfWatermarkPages' => $this->pdfWatermarkPages,
             'offerPrice' => $this->offerPrice,
             'upsells' => $this->upsellEntryIds,
             'salePrice' => $this->salePrice,

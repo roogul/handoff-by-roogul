@@ -8,6 +8,7 @@ use Craft;
 use craft\elements\Entry;
 use craft\web\Controller;
 use roogul\handoff\errors\NotPurchasableException;
+use roogul\handoff\domain\RateLimit;
 use roogul\handoff\Plugin;
 use yii\web\NotFoundHttpException;
 use yii\web\Response;
@@ -40,6 +41,12 @@ class OfferController extends Controller
         $settings = Plugin::getInstance()->getSettings();
         $upsells = Plugin::getInstance()->products->validUpsells($entry);
         if ($upsells === []) {
+            // Normally unreachable (start only sends buyers here when upsells exist), so a GET
+            // that lands here is a race or a direct hit. It still creates a Stripe session, so
+            // it shares the checkout throttle.
+            if (!RateLimit::allowClient('checkout', 60, 600)) {
+                return $this->tooManyAttempts($entry->getUrl() ?: '/');
+            }
             try {
                 return $this->redirect(
                     Plugin::getInstance()->checkout->createSession((int)$entry->id, [], $marketingOptIn),
@@ -76,15 +83,9 @@ class OfferController extends Controller
         $cartUrl = Plugin::getInstance()->storefrontUrl('cart');
         $cart = Plugin::getInstance()->cart;
         $sync = $cart->sync();
-        if ($sync['items'] === []) {
-            Craft::$app->getSession()->setError(Craft::t('handoff-by-roogul', 'Your cart is empty.'));
-            return $this->redirect($cartUrl);
-        }
-        if ($sync['dropped'] > 0) {
-            Craft::$app->getSession()->setError(Craft::t(
-                'handoff-by-roogul',
-                'Some items are no longer available and have been removed from your cart. Check your cart and try again.',
-            ));
+        $refusal = $cart->checkoutRefusal($sync);
+        if ($refusal !== null) {
+            Craft::$app->getSession()->setError($refusal);
             return $this->redirect($cartUrl);
         }
 
@@ -93,6 +94,9 @@ class OfferController extends Controller
         $settings = Plugin::getInstance()->getSettings();
         $upsells = $cart->upsellsFor($items);
         if (!$settings->cartOfferStep || $upsells === []) {
+            if (!RateLimit::allowClient('checkout', 60, 600)) {
+                return $this->tooManyAttempts($cartUrl);
+            }
             try {
                 return $this->redirect(
                     Plugin::getInstance()->checkout->createCartSession($entryIds, [], $marketingOptIn),
@@ -118,6 +122,16 @@ class OfferController extends Controller
             'marketingConsentLabel' => (string)$settings->crmMarketingConsentLabel,
             'marketingOptIn' => $marketingOptIn,
         ]);
+    }
+
+    private function tooManyAttempts(string $back): Response
+    {
+        Craft::$app->getSession()->setError(Craft::t(
+            'handoff-by-roogul',
+            'Too many checkout attempts. Please wait a bit and try again.',
+        ));
+
+        return $this->redirect($back);
     }
 
     private function readMarketingOptIn(): bool

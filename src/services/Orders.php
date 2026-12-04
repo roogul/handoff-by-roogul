@@ -16,6 +16,8 @@ use DateTimeImmutable;
 use roogul\handoff\domain\ConsentCopy;
 use roogul\handoff\domain\ConsentDecision;
 use roogul\handoff\domain\CrmTags;
+use roogul\handoff\domain\DbRetry;
+use roogul\handoff\domain\OrderEffects;
 use roogul\handoff\domain\ProductKind;
 use roogul\handoff\domain\RateLimit;
 use roogul\handoff\domain\Reference;
@@ -26,8 +28,10 @@ use roogul\handoff\models\DigitalProduct;
 use roogul\handoff\Plugin;
 use roogul\handoff\records\ConsentVersionRecord;
 use roogul\handoff\records\OrderLineRecord;
+use roogul\handoff\records\OrderRecord;
 use roogul\handoff\stripe\CheckoutSessionData;
 use Throwable;
+use yii\db\Exception as DbException;
 use yii\db\IntegrityException;
 
 class Orders extends Component
@@ -72,16 +76,48 @@ class Orders extends Component
 
     public function fulfil(CheckoutSessionData $session): ?Order
     {
-        if ($session->paymentStatus !== 'paid') {
+        if (!$session->isSettled()) {
             Craft::info('Session ' . $session->id . ' is not paid (' . $session->paymentStatus . ').', __METHOD__);
             return null;
         }
 
         $existing = $this->findBySessionId($session->id);
         if ($existing) {
+            // A Stripe retry after the order committed but its follow-up work failed to queue.
+            $this->runPendingEffects($existing);
             return $existing;
         }
 
+        if (Plugin::getInstance()->getSettings()->orderReferenceFormat === Reference::FORMAT_INCREMENTING) {
+            // Create the sequence row in autocommit, so the fulfilment transaction only ever
+            // takes a row lock on an existing row (no gap-lock deadlock on first use).
+            $this->ensureSequenceRow();
+        }
+
+        // Concurrent fulfilments can deadlock inside Craft's element tables under load. The
+        // transaction is rolled back in full, so running it again is safe. Only the transaction
+        // is retried: emails, alerts, CRM and ads are queued after it has committed, from the
+        // list of owed work it stored with the order.
+        for ($attempt = 1; ; $attempt++) {
+            try {
+                $order = $this->fulfilOnce($session);
+                break;
+            } catch (DbException $e) {
+                if ($attempt >= DbRetry::MAX_ATTEMPTS || !DbRetry::isTransient($e->errorInfo)) {
+                    throw $e;
+                }
+                Craft::warning('Retrying fulfilment of ' . $session->id . ' after a transient database error: ' . $e->getMessage(), __METHOD__);
+                usleep(DbRetry::backoffMicros($attempt));
+            }
+        }
+
+        $this->runPendingEffects($order);
+
+        return $order;
+    }
+
+    private function fulfilOnce(CheckoutSessionData $session): Order
+    {
         $db = Craft::$app->getDb();
         $transaction = $db->beginTransaction();
         $deliver = false;
@@ -96,6 +132,10 @@ class Orders extends Component
             $settings = Plugin::getInstance()->getSettings();
             $consent = ConsentDecision::fromStripeConsent($session->consent);
             $items = $this->resolveLineItems($session);
+            // Every Stripe line carries one Craft entry ID in metadata. A shortfall means some
+            // paid lines could not be read, so the order is flagged for a person to check.
+            $lineMismatch = !$session->linesComplete
+                || ($session->lines !== [] && $session->entryIds !== [] && count($session->lines) !== count($session->entryIds));
             $hasProduct = $items !== [];
             // A session is deliverable without files. A download needs at least one file.
             $hasDeliverable = false;
@@ -129,6 +169,10 @@ class Orders extends Component
                 $currentText = $settings->consentText;
             }
             $order = $this->newOrder($session, $consent, $reason, $currentText, $session->consentTextVersion);
+            if ($lineMismatch && !$order->needsReview) {
+                $order->needsReview = true;
+                $order->reviewReason = 'line_mismatch';
+            }
             $order->marketingOptIn = $session->marketingOptIn;
             // Recorded now because the browser is long gone by the time ad events are sent.
             $order->adConsent = $session->adConsent;
@@ -161,7 +205,14 @@ class Orders extends Component
 
             if (!$fulfilDownloads) {
                 $alert = $reason ?? 'review';
+            } elseif ($lineMismatch) {
+                $alert = OrderEffects::LINE_MISMATCH;
             }
+
+            // Stored with the order, so the work is owed even if queueing it fails after commit.
+            Db::update(OrderRecord::tableName(), [
+                'pendingEffects' => OrderEffects::encode(OrderEffects::owed($deliver, $alert, count($session->entryIds), count($session->lines))),
+            ], ['id' => (int)$order->id], [], false);
 
             $transaction->commit();
         } catch (Throwable $e) {
@@ -173,21 +224,161 @@ class Orders extends Component
             throw $e;
         }
 
-        if ($deliver) {
-            Plugin::getInstance()->mailer->queueOrderEmail((int)$order->id, false);
+        return $order;
+    }
+
+    /**
+     * Queues the follow-up work an order still owes: the delivery email, an admin alert, the
+     * CRM event and sync, and ad conversions. Each item is removed from the order once queued.
+     * A crash between queueing and removing can repeat one item on the next retry; a repeated
+     * delivery email reuses the links already issued (Mailer::deliverOrderEmail()). On a
+     * replay, items that no longer apply (the links were resent, the order was refunded or
+     * disputed) are dropped instead of run.
+     *
+     * Throws if anything is still owed afterwards. The webhook handler records the error and
+     * answers 500, and Stripe's retry comes back here to finish the rest. A listener on
+     * Crm::EVENT_AFTER_FULFIL that throws is logged, not retried.
+     */
+    private function runPendingEffects(Order $order): void
+    {
+        $orderId = (int)$order->id;
+        if ($orderId < 1 || OrderEffects::decode($this->storedEffects($orderId)) === []) {
+            return;
         }
-        if ($alert !== null) {
-            Plugin::getInstance()->mailer->queueAdminAlert(
+
+        // Two deliveries for one session (for example completed and async_payment_succeeded)
+        // could otherwise both queue the same email.
+        $mutex = Craft::$app->getMutex();
+        $lock = 'handoff-by-roogul:order-effects:' . $orderId;
+        if (!$mutex->acquire($lock, 10)) {
+            throw new \RuntimeException('Order ' . $order->reference . ': follow-up work is being queued by another request.');
+        }
+        try {
+            $owed = OrderEffects::decode($this->storedEffects($orderId));
+            // Fresh state: on a replay, the order may have been resent, refunded or disputed since.
+            $current = Order::find()->id($orderId)->status(null)->one() ?? $order;
+            $linksIssued = $current->accessTokenCipher !== null && $current->accessTokenCipher !== '';
+            $withdrawn = $current->orderStatus === 'refunded' || $current->disputedAt !== null;
+            $accessRevoked = in_array(OrderEffects::EMAIL, $owed, true) && $this->accessRevoked($orderId);
+            $error = null;
+            foreach ($owed as $effect) {
+                try {
+                    $obsolete = OrderEffects::obsolete($effect, $linksIssued, $withdrawn, $accessRevoked);
+                    // Listeners run at most once, as before: the item is cleared before they're called.
+                    $clearFirst = $obsolete || $effect === OrderEffects::CRM_EVENT;
+                    if ($clearFirst) {
+                        $owed = $this->clearEffect($orderId, $owed, $effect);
+                    }
+                    if (!$obsolete) {
+                        $this->runEffect($current, $effect);
+                    }
+                    if (!$clearFirst) {
+                        $owed = $this->clearEffect($orderId, $owed, $effect);
+                    }
+                } catch (Throwable $e) {
+                    // Carry on with the others: a failed email push mustn't hold back the CRM.
+                    // Only a failure that left its item owed is reported on the webhook; a
+                    // listener's exception (its item already cleared) is just logged here.
+                    if (in_array($effect, $owed, true)) {
+                        $error ??= $e;
+                    }
+                    Craft::error('Order ' . $order->reference . ': could not queue ' . $effect . ': ' . $e->getMessage(), __METHOD__);
+                }
+            }
+            // A failure that left nothing owed came from a listener (run at most once) and is
+            // logged above. Failing the webhook would only bring back a retry with nothing to do.
+            if ($error !== null && $owed !== []) {
+                throw new \RuntimeException(
+                    'Order ' . $order->reference . ' was created, but queueing ' . implode(', ', $owed) . ' failed: '
+                        . rtrim($error->getMessage(), '. ') . '. The next delivery of this webhook will try again.',
+                    0,
+                    $error,
+                );
+            }
+        } finally {
+            try {
+                $mutex->release($lock);
+            } catch (Throwable) {
+                // Released when the connection closes at the end of the request.
+            }
+        }
+    }
+
+    /**
+     * Removes one item from the order's owed list.
+     *
+     * @param list<string> $owed
+     * @return list<string>
+     */
+    private function clearEffect(int $orderId, array $owed, string $effect): array
+    {
+        $owed = OrderEffects::without($owed, $effect);
+        Db::update(OrderRecord::tableName(), [
+            'pendingEffects' => OrderEffects::encode($owed),
+        ], ['id' => $orderId], [], false);
+
+        return $owed;
+    }
+
+    /** Every download on the order was revoked, and it has no session line to email about. */
+    private function accessRevoked(int $orderId): bool
+    {
+        $grants = Plugin::getInstance()->downloads->grantsForOrder($orderId);
+        if ($grants === [] || in_array(null, array_column($grants, 'revokedAt'), true)) {
+            return false;
+        }
+        foreach (OrderLineRecord::find()->select(['deliveryKind'])->where(['orderId' => $orderId])->column() as $kind) {
+            if (ProductKind::normalise($kind) === ProductKind::SESSION) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function storedEffects(int $orderId): mixed
+    {
+        return OrderRecord::find()->select(['pendingEffects'])->where(['id' => $orderId])->scalar();
+    }
+
+    private function runEffect(Order $order, string $effect): void
+    {
+        $plugin = Plugin::getInstance();
+        if ($effect === OrderEffects::EMAIL) {
+            $plugin->mailer->queueOrderEmail((int)$order->id, false);
+            return;
+        }
+        if ($effect === OrderEffects::CRM_EVENT) {
+            $plugin->crm->fireAfterFulfil($order);
+            return;
+        }
+        if ($effect === OrderEffects::CRM) {
+            $plugin->crm->queueSync($order);
+            return;
+        }
+        if ($effect === OrderEffects::ADS) {
+            $plugin->ads->queueAfterFulfil($order);
+            return;
+        }
+
+        $alert = OrderEffects::alert($effect);
+        if ($alert === null) {
+            return;
+        }
+        if ($alert['reason'] === OrderEffects::LINE_MISMATCH) {
+            $plugin->mailer->queueAdminAlert(
                 'Order ' . $order->reference . ' needs review',
-                'Fulfilment was held back (' . $alert . '). Payment was captured in Stripe. No download links were issued.',
+                'Stripe reported ' . $alert['purchased'] . ' purchased item(s) but only ' . $alert['matched']
+                    . ' line item(s) could be matched. The matched items were delivered. Check the order in Stripe and deliver anything missing.',
                 (int)$order->id,
             );
+            return;
         }
-
-        Plugin::getInstance()->crm->queueAfterFulfil($order);
-        Plugin::getInstance()->ads->queueAfterFulfil($order);
-
-        return $order;
+        $plugin->mailer->queueAdminAlert(
+            'Order ' . $order->reference . ' needs review',
+            'Fulfilment was held back (' . $alert['reason'] . '). Payment was captured in Stripe. No download links were issued.',
+            (int)$order->id,
+        );
     }
 
     public function applyRefund(?string $paymentIntentId, int $amount, int $amountRefunded): void
@@ -232,17 +423,12 @@ class Orders extends Component
 
     private function withinResendLimit(string $email): bool
     {
-        $ip = (string)Craft::$app->getRequest()->getUserIP();
-        $emailBucket = 'resend:email:' . hash('sha256', $email);
-        $ipBucket = 'resend:ip:' . hash('sha256', $ip);
-        // Peek both buckets first so a blocked IP does not burn the email quota.
-        if (!RateLimit::remaining($emailBucket, 3) || !RateLimit::remaining($ipBucket, 3)) {
-            return false;
-        }
-        RateLimit::hit($emailBucket, 3, 3600);
-        RateLimit::hit($ipBucket, 3, 3600);
-
-        return true;
+        // Both buckets are checked and counted together, so a blocked IP never burns the
+        // email's quota and concurrent requests can't slip past either limit.
+        return RateLimit::attempt([
+            ['resend:email:' . hash('sha256', $email), 3, 3600],
+            ['resend:ip:' . RateLimit::clientKey(), 3, 3600],
+        ]);
     }
 
     private function findByPaymentIntent(?string $paymentIntentId): ?Order
@@ -357,6 +543,10 @@ class Orders extends Component
         $stored = $settingsVersion ? ConsentVersionRecord::findOne(['version' => $settingsVersion]) : null;
         $accepted = $consent->fulfil;
         $order = new Order();
+        // Queue search indexing instead of writing the search index inside the fulfilment
+        // transaction. Inline indexing (Craft's default for console requests) takes gap locks on
+        // the searchindex table that deadlock concurrent fulfilments.
+        $order->updateSearchIndexImmediately = false;
         $order->siteId = Craft::$app->getSites()->getPrimarySite()->id;
         $order->reference = $this->nextReference();
         $order->title = $order->reference;
@@ -392,22 +582,64 @@ class Orders extends Component
     private function saveOrder(Order $order): void
     {
         for ($attempt = 0; $attempt < 5; $attempt++) {
+            // Cheap pre-check against the unique reference index, so collisions rarely reach the
+            // exception path below.
+            for ($probe = 0; $probe < 5 && $this->referenceTaken((string)$order->reference); $probe++) {
+                $order->reference = $this->nextReference();
+                $order->title = $order->reference;
+            }
             try {
                 if (!Craft::$app->getElements()->saveElement($order, false)) {
                     throw new \RuntimeException('Could not save order ' . $order->reference);
                 }
                 return;
             } catch (IntegrityException $e) {
-                $winner = $this->findBySessionId((string)$order->stripeCheckoutSessionId);
-                if ($winner) {
+                // Retry only when the driver names this reference as the duplicate. Anything else,
+                // above all a duplicate Checkout Session (another request fulfilled it first), is
+                // rethrown: fulfilOnce() returns the winner once this transaction has rolled back.
+                if (!DbRetry::isDuplicateOf($e->errorInfo, (string)$order->reference)) {
                     throw $e;
                 }
+                // Craft rolled back its savepoint but left the element ID set, so reset it or the
+                // retry would look for a row that no longer exists.
+                $order->id = null;
+                $order->uid = null;
+                $order->siteSettingsId = null;
                 $order->reference = $this->nextReference();
                 $order->title = $order->reference;
             }
         }
 
         throw new \RuntimeException('Could not allocate an order reference.');
+    }
+
+    private function referenceTaken(string $reference): bool
+    {
+        return $reference !== '' && OrderRecord::find()->where(['reference' => $reference])->exists();
+    }
+
+    private function ensureSequenceRow(): void
+    {
+        $db = Craft::$app->getDb();
+        $exists = (new \craft\db\Query())
+            ->from('{{%shop_order_sequences}}')
+            ->where(['handle' => 'default'])
+            ->exists($db);
+        if ($exists) {
+            return;
+        }
+        $now = Db::prepareDateForDb(new DateTime());
+        try {
+            $db->createCommand()->insert('{{%shop_order_sequences}}', [
+                'handle' => 'default',
+                'lastNumber' => 0,
+                'dateCreated' => $now,
+                'dateUpdated' => $now,
+                'uid' => StringHelper::UUID(),
+            ])->execute();
+        } catch (IntegrityException) {
+            // Another request created it first.
+        }
     }
 
     /**

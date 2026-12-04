@@ -50,6 +50,8 @@ class CartController extends Controller
         return Plugin::getInstance()->renderStorefront('handoff/cart', 'handoff-by-roogul/cart', [
             'items' => $sync['items'],
             'dropped' => $sync['dropped'],
+            'pending' => $sync['pending'],
+            'pendingItems' => $sync['pendingItems'],
             'subtotal' => $totals['total'],
             'discount' => $discountMatch ? [
                 'name' => $discountMatch->name,
@@ -105,7 +107,7 @@ class CartController extends Controller
     {
         $this->requirePostRequest();
         $cartUrl = Plugin::getInstance()->storefrontUrl('cart');
-        if (!RateLimit::allowClient('checkout', 20, 3600)) {
+        if (!RateLimit::allowClient('checkout', 60, 600)) {
             Craft::$app->getSession()->setError(Craft::t(
                 'handoff-by-roogul',
                 'Too many checkout attempts. Please wait a bit and try again.',
@@ -115,15 +117,9 @@ class CartController extends Controller
 
         $cart = Plugin::getInstance()->cart;
         $sync = $cart->sync();
-        if ($sync['items'] === []) {
-            Craft::$app->getSession()->setError(Craft::t('handoff-by-roogul', 'Your cart is empty.'));
-            return $this->redirect($cartUrl, 303);
-        }
-        if ($sync['dropped'] > 0) {
-            Craft::$app->getSession()->setError(Craft::t(
-                'handoff-by-roogul',
-                'Some items are no longer available and have been removed from your cart. Check your cart and try again.',
-            ));
+        $refusal = $cart->checkoutRefusal($sync);
+        if ($refusal !== null) {
+            Craft::$app->getSession()->setError($refusal);
             return $this->redirect($cartUrl, 303);
         }
 
@@ -147,7 +143,7 @@ class CartController extends Controller
     {
         $this->requirePostRequest();
         $cartUrl = Plugin::getInstance()->storefrontUrl('cart');
-        if (!RateLimit::allowClient('checkout', 20, 3600)) {
+        if (!RateLimit::allowClient('checkout', 60, 600)) {
             Craft::$app->getSession()->setError(Craft::t(
                 'handoff-by-roogul',
                 'Too many checkout attempts. Please wait a bit and try again.',
@@ -157,15 +153,9 @@ class CartController extends Controller
 
         $cart = Plugin::getInstance()->cart;
         $sync = $cart->sync();
-        if ($sync['items'] === []) {
-            Craft::$app->getSession()->setError(Craft::t('handoff-by-roogul', 'Your cart is empty.'));
-            return $this->redirect($cartUrl, 303);
-        }
-        if ($sync['dropped'] > 0) {
-            Craft::$app->getSession()->setError(Craft::t(
-                'handoff-by-roogul',
-                'Some items are no longer available and have been removed from your cart. Check your cart and try again.',
-            ));
+        $refusal = $cart->checkoutRefusal($sync);
+        if ($refusal !== null) {
+            Craft::$app->getSession()->setError($refusal);
             return $this->redirect($cartUrl, 303);
         }
 

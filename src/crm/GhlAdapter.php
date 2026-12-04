@@ -132,6 +132,9 @@ final class GhlAdapter implements CrmAdapterInterface
                 'Content-Type' => 'application/json',
             ],
             'http_errors' => false,
+            // Bounded so a slow CRM can't hold a queue worker past the job's TTR.
+            'timeout' => 10,
+            'connect_timeout' => 5,
         ];
         if ($query !== []) {
             $options['query'] = $query;
@@ -153,7 +156,7 @@ final class GhlAdapter implements CrmAdapterInterface
             $decoded = [];
         }
         if ($status < 200 || $status >= 300) {
-            throw new RuntimeException('GoHighLevel responded with HTTP ' . $status . ': ' . $raw);
+            throw new RuntimeException('GoHighLevel responded with HTTP ' . $status . ': ' . mb_substr($raw, 0, 300));
         }
 
         /** @var array<string, mixed> $decoded */
