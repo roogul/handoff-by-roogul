@@ -1,5 +1,9 @@
 # Release Notes for Handoff by ROOGUL
 
+## 1.4.1 - 2026-12-16
+
+- **Only the first PDF in a product is watermarked.** When a product includes more than one file, the watermark is applied to the first PDF only. Later PDFs download as the original file. File order is the order on the Digital Product field. A non-PDF listed above the first PDF is skipped, and that next PDF is the one stamped. A product with a single file is unchanged. Each product in an order is treated separately. No migration.
+
 ## 1.4.0 - 2026-12-04
 
 Security and throughput release. **Run migrations after updating.** Run a queue worker in production (see README → Production and high volume).
