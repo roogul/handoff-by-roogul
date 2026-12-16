@@ -329,36 +329,6 @@ class Downloads extends Component
         }
     }
 
-    /** @param array<string, mixed> $grant */
-    private function isFirstFileGrant(array $grant): bool
-    {
-        $lineId = (int)($grant['orderLineId'] ?? 0);
-        $grantId = (int)($grant['id'] ?? 0);
-        if ($lineId === 0 || $grantId === 0) {
-            return true;
-        }
-
-        $rows = (new Query())
-            ->select(['id', 'assetId'])
-            ->from('{{%shop_downloads}}')
-            ->where(['orderLineId' => $lineId])
-            ->orderBy(['id' => SORT_ASC])
-            ->all();
-        $assetIds = array_map(static fn(array $row): int => (int)$row['assetId'], $rows);
-        $assets = $assetIds === []
-            ? []
-            : Asset::find()->id($assetIds)->status(null)->indexBy('id')->all();
-
-        foreach ($rows as $row) {
-            $file = $assets[(int)$row['assetId']] ?? null;
-            if ($file instanceof Asset && strtolower((string)$file->extension) === 'pdf') {
-                return (int)$row['id'] === $grantId;
-            }
-        }
-
-        return true;
-    }
-
     private function refundAttempt(int $grantId): void
     {
         Craft::$app->getDb()->createCommand()->update('{{%shop_downloads}}', [
@@ -370,12 +340,6 @@ class Downloads extends Component
     private function tryWatermarkedPdf(Asset $asset, array $grant, ?Order $order): ?Response
     {
         if ($order === null || strtolower((string)$asset->extension) !== 'pdf') {
-            return null;
-        }
-
-        // A product can ship several files. Only its first PDF is stamped; later PDFs are served
-        // as stored. Grants are created in the product's file order.
-        if (!$this->isFirstFileGrant($grant)) {
             return null;
         }
 

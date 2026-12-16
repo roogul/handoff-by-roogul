@@ -16,8 +16,8 @@ use roogul\handoff\pdf\WatermarkRenderer;
  */
 class PdfWatermark extends Component
 {
-    /** Skip watermarking PDFs larger than 15 MB to protect PHP memory. */
-    public const MAX_FILE_BYTES = 15 * 1024 * 1024;
+    /** Skip watermarking PDFs larger than 25 MB to protect PHP memory. */
+    public const MAX_FILE_BYTES = 25 * 1024 * 1024;
     /** Bump when the stamping output changes, so old cached copies are not reused. */
     private const RENDER_VERSION = 'v3';
     /** Purge cached watermarked copies older than 7 days. */

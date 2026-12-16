@@ -1,5 +1,9 @@
 # Release Notes for Handoff by ROOGUL
 
+## 1.4.2 - 2026-12-16
+
+- **Every PDF is watermarked.** A product with several PDFs stamps each of them, and an order with several products stamps every PDF on every product. 1.4.1 stamped only the first PDF on a product and served the rest as stored. Files that are not PDFs, PDFs over 25 MB, and PDFs that fail to stamp are still served as the original file. No migration.
+
 ## 1.4.1 - 2026-12-16
 
 - **Only the first PDF in a product is watermarked.** When a product includes more than one file, the watermark is applied to the first PDF only. Later PDFs download as the original file. File order is the order on the Digital Product field. A non-PDF listed above the first PDF is skipped, and that next PDF is the one stamped. A product with a single file is unchanged. Each product in an order is treated separately. No migration.
