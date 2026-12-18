@@ -159,6 +159,17 @@ class Webhooks extends Component
             case MappedWebhook::LOG:
                 Craft::warning('Async payment failed for session ' . ($mapped->sessionId ?? 'unknown') . '.', __METHOD__);
                 return;
+            case MappedWebhook::ABANDONED:
+                if ($mapped->sessionId === null) {
+                    return;
+                }
+                $secret = Plugin::getInstance()->getSettings()->parsedSecretKey();
+                if ($secret === null) {
+                    throw new \RuntimeException('Stripe secret key is not configured.');
+                }
+                $session = (new SessionReader((new StripeClientFactory())->make($secret)))->retrieve($mapped->sessionId);
+                Plugin::getInstance()->crm->queueAbandonedCheckout($session);
+                return;
             case MappedWebhook::REFUND:
                 $orders->applyRefund(
                     $mapped->paymentIntentId,

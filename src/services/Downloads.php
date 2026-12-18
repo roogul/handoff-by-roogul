@@ -315,11 +315,7 @@ class Downloads extends Component
         }
 
         try {
-            $watermarked = $this->tryWatermarkedPdf($asset, $grant, $order);
-            if ($watermarked !== null) {
-                return $watermarked;
-            }
-            return $this->streamAsset($asset);
+            return $this->deliverAsset($asset, $grant, $order);
         } catch (DownloadDeniedException $e) {
             throw $e;
         } catch (\Throwable $e) {
@@ -327,6 +323,40 @@ class Downloads extends Component
             $this->refundAttempt((int)$grant['id']);
             throw new DownloadDeniedException('missing', 404);
         }
+    }
+
+    /**
+     * Streams a grant's file for a control-panel admin. Does not check expiry or the download
+     * limit, and does not increment the buyer's download count. Still watermarks PDFs when
+     * watermarking is on for that product.
+     */
+    public function responseForAdmin(int $orderId, int $grantId): Response
+    {
+        $grant = $this->grantForOrder($orderId, $grantId);
+        if ($grant === null) {
+            throw new DownloadDeniedException('unknown', 404);
+        }
+
+        $order = $this->orderForGrant($grant);
+        $asset = !empty($grant['assetId'])
+            ? Asset::find()->id((int)$grant['assetId'])->status(null)->one()
+            : null;
+        if (!$asset instanceof Asset) {
+            throw new DownloadDeniedException('missing', 404);
+        }
+
+        return $this->deliverAsset($asset, $grant, $order);
+    }
+
+    /** @param array<string, mixed> $grant */
+    private function deliverAsset(Asset $asset, array $grant, Order $order): Response
+    {
+        $watermarked = $this->tryWatermarkedPdf($asset, $grant, $order);
+        if ($watermarked !== null) {
+            return $watermarked;
+        }
+
+        return $this->streamAsset($asset);
     }
 
     private function refundAttempt(int $grantId): void

@@ -8,8 +8,10 @@ use Craft;
 use craft\web\Controller;
 use roogul\handoff\domain\Money;
 use roogul\handoff\domain\RateLimit;
+use roogul\handoff\domain\Secret;
 use roogul\handoff\domain\ThanksAccess;
 use roogul\handoff\domain\ThanksGate;
+use roogul\handoff\domain\Token;
 use roogul\handoff\elements\Order;
 use roogul\handoff\Plugin;
 use roogul\handoff\web\OrderPresenter;
@@ -48,14 +50,17 @@ class OrdersController extends Controller
         }
 
         $settings = Plugin::getInstance()->getSettings();
+        $plugin = Plugin::getInstance();
+
         return $this->renderTemplate('handoff-by-roogul/orders/edit', [
             'title' => $order->reference,
             'order' => $order,
             'lines' => (new OrderPresenter())->lines($order, 'none', ''),
             'selectedSubnavItem' => 'orders',
             'canManage' => $this->canManage(),
-            'adEvents' => Plugin::getInstance()->ads->eventsForOrder((int)$order->id),
-            'adsEnabled' => Plugin::getInstance()->ads->isEnabled(),
+            'orderUrl' => $this->buyerOrderUrl($order),
+            'adEvents' => $plugin->ads->eventsForOrder((int)$order->id),
+            'adsEnabled' => $plugin->ads->isEnabled(),
             'stripePaymentUrl' => \roogul\handoff\stripe\DashboardLinks::payment(
                 $order->stripePaymentIntentId,
                 $settings->keyMode(),
@@ -64,6 +69,17 @@ class OrdersController extends Controller
             'subtotal' => Money::format((int)$order->amountSubtotal, (string)$order->currency),
             'tax' => Money::format((int)$order->amountTax, (string)$order->currency),
         ]);
+    }
+
+    /** Buyer magic-link order page, when the sealed access token is still readable. */
+    private function buyerOrderUrl(Order $order): ?string
+    {
+        $token = Secret::open($order->accessTokenCipher);
+        if ($token === null || !Token::matches((string)$order->accessTokenHash, $token)) {
+            return null;
+        }
+
+        return Plugin::getInstance()->storefrontUrl('orders/' . $token);
     }
 
     public function actionThanks(): Response

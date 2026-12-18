@@ -70,7 +70,7 @@ use yii\web\ForbiddenHttpException;
  */
 class Plugin extends BasePlugin
 {
-    public string $schemaVersion = '1.10.2';
+    public string $schemaVersion = '1.11.0';
 
     /** Cache key held while a ResyncTaxBehaviorJob is waiting, so pushes don't pile up. */
     public const TAX_RESYNC_PENDING_KEY = 'handoff-by-roogul:tax-resync-pending';

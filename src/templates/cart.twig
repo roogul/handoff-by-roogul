@@ -90,9 +90,30 @@
                     </div>
                 </div>
 
-                <form method="post" action="{{ actionUrl('handoff-by-roogul/cart/checkout') }}" id="ho-cart-checkout">
+                <form method="post" action="{{ actionUrl('handoff-by-roogul/cart/checkout') }}" id="ho-cart-checkout" class="ho-form">
                     {{ csrfInput() }}
                     {{ actionInput('handoff-by-roogul/cart/checkout') }}
+
+                    <div class="ho-field">
+                        <label class="ho-field__label" for="ho-checkout-email">{{ 'Email'|t('handoff-by-roogul') }}</label>
+                        <input
+                            class="ho-field__control"
+                            id="ho-checkout-email"
+                            type="email"
+                            name="email"
+                            autocomplete="email"
+                            placeholder="name@example.com"
+                            value="{{ checkoutEmail ?? '' }}"
+                            {% if checkoutEmailRequired ?? false %}required{% endif %}
+                        >
+                        <p class="ho-field__help">
+                            {% if checkoutEmailRequired ?? false %}
+                                {{ 'Required. Prefills Stripe Checkout and is used if you leave without paying.'|t('handoff-by-roogul') }}
+                            {% else %}
+                                {{ 'Optional. Prefills Stripe Checkout so you don’t have to type it again.'|t('handoff-by-roogul') }}
+                            {% endif %}
+                        </p>
+                    </div>
 
                     {% if collectMarketingConsent %}
                         <label class="ho-marketing">

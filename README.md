@@ -58,6 +58,7 @@ Webhook events to subscribe to:
 - `checkout.session.completed`
 - `checkout.session.async_payment_succeeded`
 - `checkout.session.async_payment_failed`
+- `checkout.session.expired`
 - `charge.refunded`
 - `charge.dispute.created`
 
@@ -92,7 +93,11 @@ Two purchase paths run side by side. Pick one per button in your template:
 - **Buy now** (`craft.handoff.buyForm`) goes to the offer step for that product, then Stripe Checkout. Only that product is bought.
 - **Add to cart** (`craft.handoff.addToCartForm`) adds the product to the buyer's cart. The buyer checks out from `/handoff/cart`, and every cart item goes into one Stripe Checkout Session.
 
-The cart is held in the browser's session. There are no customer accounts, so it does not follow the buyer to another device. It holds up to 20 items. Quantity is always one per product, so a product can only be in the cart once.
+The cart is held in the browser's session. There are no customer accounts, so it does not follow the buyer to another device. It holds up to 20 items. Quantity is always one per product, so a product can only be in the cart once. The cart checkout form collects an email and passes it to Stripe as `customer_email` so Checkout is prefilled. The field is required when **Abandoned checkout → GoHighLevel** is on.
+
+**Checkout session expiry.** Under **Handoff → Settings → Checkout**, **Checkout session expiry** sets Stripe’s `expires_at` (30 minutes to 24 hours). Leave it on the Stripe default for 24 hours. When a session expires, Stripe sends `checkout.session.expired`.
+
+**Abandoned checkout.** With **Abandoned checkout → GoHighLevel** enabled (and GoHighLevel configured under CRM), an expired session upserts the buyer in every GHL account and applies the **Abandoned checkout tags**. It does not open opportunities. If you collect marketing consent and require it for CRM, abandoned sync follows the same rule. Add `checkout.session.expired` to the Stripe webhook endpoint if it is not there yet.
 
 Buy now leaves other cart items alone. Cart items are removed only when the thanks page is reached for a checkout that bought them, so a cancelled Checkout keeps the cart as it was.
 

@@ -57,6 +57,14 @@ final class CheckoutSessionBuilder
             ],
         ];
 
+        if ($request->customerEmail !== null && $request->customerEmail !== '') {
+            $params['customer_email'] = $request->customerEmail;
+        }
+
+        if ($request->expiresAt !== null && $request->expiresAt > time()) {
+            $params['expires_at'] = $request->expiresAt;
+        }
+
         // Stripe does not allow discounts and allow_promotion_codes on the same Checkout Session.
         if ($request->stripeCouponId !== null && $request->stripeCouponId !== '') {
             $params['discounts'] = [

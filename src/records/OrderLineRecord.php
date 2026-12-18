@@ -16,6 +16,7 @@ use craft\db\ActiveRecord;
  * @property string $deliveryKind download|session
  * @property string|null $deliveryNote
  * @property string|null $crmGhlTags JSON list of GoHighLevel tags snapshot at purchase
+ * @property string|null $crmGhlAccountIds JSON list of GHL account ids (empty = every account)
  */
 class OrderLineRecord extends ActiveRecord
 {

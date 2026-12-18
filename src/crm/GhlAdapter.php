@@ -24,12 +24,13 @@ final class GhlAdapter implements CrmAdapterInterface
         private readonly bool $createOpportunity,
         private readonly ?string $pipelineId,
         private readonly ?string $pipelineStageId,
+        private readonly string $label = '',
     ) {
     }
 
     public function name(): string
     {
-        return 'GoHighLevel';
+        return $this->label !== '' ? 'GoHighLevel (' . $this->label . ')' : 'GoHighLevel';
     }
 
     public function sync(BuyerPayload $buyer): void

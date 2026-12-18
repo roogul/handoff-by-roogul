@@ -7,6 +7,7 @@ namespace roogul\handoff\controllers;
 use Craft;
 use craft\web\Controller;
 use roogul\handoff\domain\CartRules;
+use roogul\handoff\domain\CheckoutEmail;
 use roogul\handoff\domain\Money;
 use roogul\handoff\domain\RateLimit;
 use roogul\handoff\errors\NotPurchasableException;
@@ -62,6 +63,8 @@ class CartController extends Controller
             'total' => $discountMatch ? Money::format($discountMatch->total, $discountMatch->currency) : $totals['total'],
             'collectMarketingConsent' => (bool)$settings->crmCollectMarketingConsent,
             'marketingConsentLabel' => (string)$settings->crmMarketingConsentLabel,
+            'checkoutEmail' => Plugin::getInstance()->cart->checkoutEmail(),
+            'checkoutEmailRequired' => (bool)$settings->abandonedCheckoutEnabled,
             'cartUrl' => Plugin::getInstance()->storefrontUrl('cart'),
             'maxItems' => CartRules::MAX_ITEMS,
             'siteName' => Craft::$app->getSites()->getCurrentSite()->name,
@@ -123,10 +126,17 @@ class CartController extends Controller
             return $this->redirect($cartUrl, 303);
         }
 
+        $email = $this->readCheckoutEmail();
+        if ($email === false) {
+            Craft::$app->getSession()->setError(Craft::t('handoff-by-roogul', 'Enter a valid email address.'));
+            return $this->redirect($cartUrl, 303);
+        }
+
         try {
             $result = Plugin::getInstance()->checkout->startCart(
                 array_map(static fn($entry) => (int)$entry->id, $sync['items']),
                 $this->readMarketingOptIn(),
+                $email,
             );
         } catch (NotPurchasableException $e) {
             Craft::$app->getSession()->setError($e->getMessage());
@@ -165,11 +175,18 @@ class CartController extends Controller
         }
         $upsellIds = array_values(array_filter(array_map('intval', $upsells)));
 
+        $email = $this->readCheckoutEmail();
+        if ($email === false) {
+            Craft::$app->getSession()->setError(Craft::t('handoff-by-roogul', 'Enter a valid email address.'));
+            return $this->redirect($cartUrl, 303);
+        }
+
         try {
             $url = Plugin::getInstance()->checkout->createCartSession(
                 array_map(static fn($entry) => (int)$entry->id, $sync['items']),
                 $upsellIds,
                 $this->readMarketingOptIn(),
+                $email,
             );
         } catch (NotPurchasableException $e) {
             Craft::$app->getSession()->setError($e->getMessage());
@@ -184,5 +201,23 @@ class CartController extends Controller
         $raw = $this->request->getBodyParam('marketingOptIn', $this->request->getQueryParam('marketingOptIn'));
 
         return $raw === '1' || $raw === 1 || $raw === true || $raw === 'true' || $raw === 'on' || $raw === 'yes';
+    }
+
+    /**
+     * Posted cart email, or null when omitted. False when the value is present but invalid.
+     */
+    private function readCheckoutEmail(): string|false|null
+    {
+        if (!$this->request->getBodyParam('email') && !$this->request->getBodyParam('checkoutEmail')) {
+            return null;
+        }
+        $email = CheckoutEmail::normalise(
+            $this->request->getBodyParam('email', $this->request->getBodyParam('checkoutEmail')),
+        );
+        if ($email === null) {
+            return null;
+        }
+
+        return CheckoutEmail::isValid($email) ? $email : false;
     }
 }

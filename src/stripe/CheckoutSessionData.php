@@ -89,7 +89,7 @@ final class CheckoutSessionData
             paymentStatus: (string)($session->payment_status ?? ''),
             consent: is_string($consent) ? $consent : null,
             created: isset($session->created) ? (int)$session->created : null,
-            email: isset($session->customer_details->email) ? (string)$session->customer_details->email : null,
+            email: self::email($session),
             paymentIntentId: $paymentIntentId !== null ? (string)$paymentIntentId : null,
             customerId: $customerId,
             amountSubtotal: (int)($session->amount_subtotal ?? 0),
@@ -110,6 +110,24 @@ final class CheckoutSessionData
                 : null,
             linesComplete: $linesComplete,
         );
+    }
+
+    /**
+     * Prefill (customer_email) is available as soon as the session is created; customer_details
+     * appears after the buyer reaches Checkout. Prefer details when both are present.
+     */
+    private static function email(object $session): ?string
+    {
+        $details = $session->customer_details->email ?? null;
+        if (is_string($details) && trim($details) !== '') {
+            return strtolower(trim($details));
+        }
+        $prefill = $session->customer_email ?? null;
+        if (is_string($prefill) && trim($prefill) !== '') {
+            return strtolower(trim($prefill));
+        }
+
+        return null;
     }
 
     /**

@@ -205,8 +205,25 @@
             id: id ~ '-crm-ghl-tags',
             name: name ~ '[crmGhlTags]',
             value: value.crmGhlTagsInput,
-            instructions: 'Comma-separated. Added to the buyer’s GoHighLevel contact after purchase, alongside the order-wide tags in Handoff settings. Only used when GoHighLevel is enabled.'|t('handoff-by-roogul'),
+            instructions: 'Comma-separated. Added to the buyer’s GoHighLevel contact after purchase, alongside each account’s tags in Handoff settings. Only used when GoHighLevel is enabled.'|t('handoff-by-roogul'),
         }) }}
+        {% set ghlAccounts = settings.ghlAccounts() %}
+        {% if settings.crmGhlEnabled and ghlAccounts|length > 1 %}
+            {% set ghlAccountOptions = [] %}
+            {% for account in ghlAccounts %}
+                {% set ghlAccountOptions = ghlAccountOptions|merge([{ label: account.label, value: account.id }]) %}
+            {% endfor %}
+            {{ forms.checkboxSelectField({
+                label: 'GoHighLevel accounts'|t('handoff-by-roogul'),
+                id: id ~ '-crm-ghl-accounts',
+                name: name ~ '[crmGhlAccountIds]',
+                values: value.crmGhlAccountIds,
+                options: ghlAccountOptions,
+                instructions: 'Leave all unchecked to sync this product to every enabled GHL account (the default). Check one or more to limit which accounts receive this product’s buyers.'|t('handoff-by-roogul'),
+            }) }}
+        {% elseif settings.crmGhlEnabled and ghlAccounts|length == 1 %}
+            <p class="light">{{ 'Syncs to {label}. Add another GHL account under Handoff → Settings → CRM to choose per product.'|t('handoff-by-roogul', { label: ghlAccounts[0].label }) }}</p>
+        {% endif %}
     </div>
 
     <details class="shop-product-advanced">

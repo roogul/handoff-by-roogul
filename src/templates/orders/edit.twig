@@ -27,6 +27,24 @@
                 {% if stripePaymentUrl %}
                     <p><a class="btn" href="{{ stripePaymentUrl }}" target="_blank" rel="noopener">{{ 'View in Stripe'|t('handoff-by-roogul') }}</a></p>
                 {% endif %}
+
+                {% if canManage %}
+                    <form method="post" action="" class="shop-order-email">
+                        {{ csrfInput() }}
+                        {{ actionInput('handoff-by-roogul/order-actions/update-email') }}
+                        {{ hiddenInput('orderId', order.id) }}
+                        {{ redirectInput(craft.app.request.url) }}
+                        {{ forms.textField({
+                            label: 'Update email'|t('handoff-by-roogul'),
+                            id: 'order-email',
+                            name: 'email',
+                            value: order.email,
+                            type: 'email',
+                            instructions: 'Changes the address used for resend and delivery emails. Does not change Stripe.'|t('handoff-by-roogul'),
+                        }) }}
+                        <button class="btn" type="submit">{{ 'Save email'|t('handoff-by-roogul') }}</button>
+                    </form>
+                {% endif %}
             </section>
 
             <section class="pane">
@@ -42,6 +60,28 @@
                 </p>
             </section>
         </div>
+
+        <section class="pane">
+            <h2>{{ 'Order page'|t('handoff-by-roogul') }}</h2>
+            {% if orderUrl %}
+                {% set orderUrlInput %}
+                    <div class="shop-order-url">
+                        {{ forms.copytext({
+                            id: 'order-url',
+                            value: orderUrl,
+                        }) }}
+                        <a class="btn" href="{{ orderUrl }}" target="_blank" rel="noopener">{{ 'View'|t('handoff-by-roogul') }}</a>
+                    </div>
+                {% endset %}
+                {{ forms.field({
+                    label: 'Your order URL'|t('handoff-by-roogul'),
+                    id: 'order-url',
+                    instructions: 'The magic link from the delivery email. Opens the buyer’s order page with their downloads.'|t('handoff-by-roogul'),
+                }, orderUrlInput) }}
+            {% else %}
+                <p class="light">{{ 'No order page link is stored yet. Resend the delivery email to create one.'|t('handoff-by-roogul') }}</p>
+            {% endif %}
+        </section>
 
         {% if adsEnabled or adEvents or order.adConsent %}
             <section class="pane">
@@ -89,6 +129,7 @@
 
         <section class="pane">
             <h2>{{ 'Downloads'|t('handoff-by-roogul') }}</h2>
+            <p class="light">{{ 'Admin downloads do not use the buyer’s download credit, and still apply the watermark when watermarking is on.'|t('handoff-by-roogul') }}</p>
             {% for line in lines %}
                 <h3>{{ line.title }} <span class="light">{{ line.price }}</span></h3>
                 {% if line.files %}
@@ -99,6 +140,7 @@
                                 <th>{{ 'Used'|t('handoff-by-roogul') }}</th>
                                 <th>{{ 'Expires'|t('handoff-by-roogul') }}</th>
                                 <th>{{ 'Last download'|t('handoff-by-roogul') }}</th>
+                                <th></th>
                             </tr>
                         </thead>
                         <tbody>
@@ -108,6 +150,11 @@
                                     <td>{{ file.downloadCount }} / {{ file.limit }}</td>
                                     <td>{{ file.expiresAt ? file.expiresAt|date('Y-m-d H:i') : '—' }}</td>
                                     <td>{{ file.lastDownloadedAt ? file.lastDownloadedAt|date('Y-m-d H:i') : '—' }}</td>
+                                    <td class="thin">
+                                        {% if file.grantId %}
+                                            <a class="btn small" href="{{ actionUrl('handoff-by-roogul/order-actions/download', { orderId: order.id, grantId: file.grantId }) }}">{{ 'Download'|t('handoff-by-roogul') }}</a>
+                                        {% endif %}
+                                    </td>
                                 </tr>
                             {% endfor %}
                         </tbody>
@@ -153,6 +200,9 @@
 .shop-order dt { color: #6b6560; }
 .shop-banner { background: #fff4e8; border: 1px solid #f0d2b0; padding: 12px 14px; border-radius: 6px; margin-bottom: 16px; }
 .shop-order-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.shop-order-email { margin-top: 16px; padding-top: 16px; border-top: 1px solid #e3e0db; }
+.shop-order-url { display: flex; gap: 8px; align-items: stretch; }
+.shop-order-url .copytext { flex: 1; min-width: 0; }
 .shop-order blockquote { margin: 8px 0 0; color: #3f3a36; }
 @media (max-width: 800px) {
     .shop-order-grid { grid-template-columns: 1fr; }

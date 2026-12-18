@@ -148,6 +148,38 @@
             on: settings.cartOfferStep,
             instructions: 'When buyers check out from the cart, show upsells from the items in the cart first. Turn off to go straight to Stripe Checkout. Buy now always follows its own product’s upsells.'|t('handoff-by-roogul'),
         }) }}
+        {{ forms.selectField({
+            label: 'Checkout session expiry'|t('handoff-by-roogul'),
+            id: 'checkoutSessionExpiryMinutes',
+            name: 'settings[checkoutSessionExpiryMinutes]',
+            value: settings.checkoutSessionExpiryMinutes,
+            options: [
+                { label: 'Stripe default (24 hours)'|t('handoff-by-roogul'), value: 0 },
+                { label: '30 minutes'|t('handoff-by-roogul'), value: 30 },
+                { label: '1 hour'|t('handoff-by-roogul'), value: 60 },
+                { label: '2 hours'|t('handoff-by-roogul'), value: 120 },
+                { label: '4 hours'|t('handoff-by-roogul'), value: 240 },
+                { label: '12 hours'|t('handoff-by-roogul'), value: 720 },
+                { label: '24 hours'|t('handoff-by-roogul'), value: 1440 },
+            ],
+            errors: settings.getErrors('checkoutSessionExpiryMinutes'),
+            instructions: 'How long a Stripe Checkout Session stays open. When it expires, Stripe sends checkout.session.expired. Stripe’s minimum is 30 minutes.'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.lightswitchField({
+            label: 'Abandoned checkout → GoHighLevel'|t('handoff-by-roogul'),
+            id: 'abandonedCheckoutEnabled',
+            name: 'settings[abandonedCheckoutEnabled]',
+            on: settings.abandonedCheckoutEnabled,
+            instructions: 'When a Checkout Session expires, upsert the buyer in every enabled GoHighLevel account and apply the tags below. Requires an email (the cart asks for one when this is on) and the checkout.session.expired webhook. Does not open opportunities. Respects the CRM marketing-consent rules.'|t('handoff-by-roogul'),
+        }) }}
+        {{ forms.textField({
+            label: 'Abandoned checkout tags'|t('handoff-by-roogul'),
+            id: 'abandonedCheckoutGhlTags',
+            name: 'settings[abandonedCheckoutGhlTags]',
+            value: settings.abandonedCheckoutGhlTags,
+            errors: settings.getErrors('abandonedCheckoutGhlTags'),
+            instructions: 'Comma-separated GoHighLevel tags applied on expiry. Separate from purchase tags on each account.'|t('handoff-by-roogul'),
+        }) }}
         {{ forms.textField({
             label: 'Storefront path'|t('handoff-by-roogul'),
             id: 'storefrontRoutePrefix',
@@ -443,58 +475,80 @@
         <hr>
 
         <h2>{{ 'GoHighLevel'|t('handoff-by-roogul') }}</h2>
+        <p class="light">{{ 'Add one or more GHL accounts (each with its own access token and location). Paid orders sync to every account by default. Products can override that and choose specific accounts.'|t('handoff-by-roogul') }}</p>
         {{ forms.lightswitchField({
             label: 'Enable GoHighLevel'|t('handoff-by-roogul'),
             id: 'crmGhlEnabled',
             name: 'settings[crmGhlEnabled]',
             on: settings.crmGhlEnabled,
         }) }}
-        {{ forms.autosuggestField({
-            label: 'GHL access token'|t('handoff-by-roogul'),
-            id: 'crmGhlAccessToken',
-            name: 'settings[crmGhlAccessToken]',
-            value: settings.crmGhlAccessToken,
-            suggestEnvVars: true,
-            errors: settings.getErrors('crmGhlAccessToken'),
-            instructions: 'Environment variable only, for example $GHL_ACCESS_TOKEN (Private Integration Token).'|t('handoff-by-roogul'),
-        }) }}
-        {{ forms.textField({
-            label: 'Location ID'|t('handoff-by-roogul'),
-            id: 'crmGhlLocationId',
-            name: 'settings[crmGhlLocationId]',
-            value: settings.crmGhlLocationId,
-            errors: settings.getErrors('crmGhlLocationId'),
-            instructions: 'Required when GHL is enabled. From the sub-account / location settings.'|t('handoff-by-roogul'),
-        }) }}
-        {{ forms.textField({
-            label: 'Tags'|t('handoff-by-roogul'),
-            id: 'crmGhlTags',
-            name: 'settings[crmGhlTags]',
-            value: settings.crmGhlTags,
-            instructions: 'Optional. Comma-separated tags applied on create/update, e.g. shop-buyer, digital-download.'|t('handoff-by-roogul'),
-        }) }}
-        {{ forms.lightswitchField({
-            label: 'Create an opportunity'|t('handoff-by-roogul'),
-            id: 'crmGhlCreateOpportunity',
-            name: 'settings[crmGhlCreateOpportunity]',
-            on: settings.crmGhlCreateOpportunity,
-            instructions: 'Opens a pipeline opportunity for each paid order, valued at the order total.'|t('handoff-by-roogul'),
-        }) }}
-        {{ forms.textField({
-            label: 'Pipeline ID'|t('handoff-by-roogul'),
-            id: 'crmGhlPipelineId',
-            name: 'settings[crmGhlPipelineId]',
-            value: settings.crmGhlPipelineId,
-            errors: settings.getErrors('crmGhlPipelineId'),
-            instructions: 'Required when opportunities are enabled.'|t('handoff-by-roogul'),
-        }) }}
-        {{ forms.textField({
-            label: 'Pipeline stage ID'|t('handoff-by-roogul'),
-            id: 'crmGhlPipelineStageId',
-            name: 'settings[crmGhlPipelineStageId]',
-            value: settings.crmGhlPipelineStageId,
-            instructions: 'Optional. Defaults to the pipeline’s first stage when omitted.'|t('handoff-by-roogul'),
-        }) }}
+        {% if settings.getErrors('crmGhlAccounts') %}
+            <ul class="errors">
+                {% for error in settings.getErrors('crmGhlAccounts') %}
+                    <li>{{ error }}</li>
+                {% endfor %}
+            </ul>
+        {% endif %}
+        {% for account in settings.ghlAccountsForForm() %}
+            {% set i = loop.index0 %}
+            {% set isNew = account.id is empty and account.locationId is empty and account.label is empty %}
+            <fieldset class="shop-ghl-account">
+                <legend>{{ isNew ? 'Add another account'|t('handoff-by-roogul') : (account.label ?: 'Account {n}'|t('handoff-by-roogul', { n: loop.index })) }}</legend>
+                <input type="hidden" name="settings[crmGhlAccounts][{{ i }}][id]" value="{{ account.id }}">
+                {{ forms.textField({
+                    label: 'Label'|t('handoff-by-roogul'),
+                    id: 'crmGhlAccounts-' ~ i ~ '-label',
+                    name: 'settings[crmGhlAccounts][' ~ i ~ '][label]',
+                    value: account.label,
+                    instructions: isNew
+                        ? 'Leave blank to skip adding an account. Give each account a short name for the product field.'|t('handoff-by-roogul')
+                        : 'Shown on the Digital Product field and in admin alerts.'|t('handoff-by-roogul'),
+                }) }}
+                {{ forms.autosuggestField({
+                    label: 'Access token'|t('handoff-by-roogul'),
+                    id: 'crmGhlAccounts-' ~ i ~ '-accessToken',
+                    name: 'settings[crmGhlAccounts][' ~ i ~ '][accessToken]',
+                    value: account.accessToken,
+                    suggestEnvVars: true,
+                    instructions: 'Environment variable only, for example $GHL_ACCESS_TOKEN or $GHL_ACCESS_TOKEN_2.'|t('handoff-by-roogul'),
+                }) }}
+                {{ forms.textField({
+                    label: 'Location ID'|t('handoff-by-roogul'),
+                    id: 'crmGhlAccounts-' ~ i ~ '-locationId',
+                    name: 'settings[crmGhlAccounts][' ~ i ~ '][locationId]',
+                    value: account.locationId,
+                    instructions: 'From the sub-account / location settings.'|t('handoff-by-roogul'),
+                }) }}
+                {{ forms.textField({
+                    label: 'Tags'|t('handoff-by-roogul'),
+                    id: 'crmGhlAccounts-' ~ i ~ '-tags',
+                    name: 'settings[crmGhlAccounts][' ~ i ~ '][tags]',
+                    value: account.tags,
+                    instructions: 'Optional. Comma-separated tags for this account only.'|t('handoff-by-roogul'),
+                }) }}
+                {{ forms.lightswitchField({
+                    label: 'Create an opportunity'|t('handoff-by-roogul'),
+                    id: 'crmGhlAccounts-' ~ i ~ '-createOpportunity',
+                    name: 'settings[crmGhlAccounts][' ~ i ~ '][createOpportunity]',
+                    on: account.createOpportunity,
+                    instructions: 'Opens a pipeline opportunity for each paid order synced to this account.'|t('handoff-by-roogul'),
+                }) }}
+                {{ forms.textField({
+                    label: 'Pipeline ID'|t('handoff-by-roogul'),
+                    id: 'crmGhlAccounts-' ~ i ~ '-pipelineId',
+                    name: 'settings[crmGhlAccounts][' ~ i ~ '][pipelineId]',
+                    value: account.pipelineId,
+                    instructions: 'Required when opportunities are enabled for this account.'|t('handoff-by-roogul'),
+                }) }}
+                {{ forms.textField({
+                    label: 'Pipeline stage ID'|t('handoff-by-roogul'),
+                    id: 'crmGhlAccounts-' ~ i ~ '-pipelineStageId',
+                    name: 'settings[crmGhlAccounts][' ~ i ~ '][pipelineStageId]',
+                    value: account.pipelineStageId,
+                    instructions: 'Optional. Defaults to the pipeline’s first stage when omitted.'|t('handoff-by-roogul'),
+                }) }}
+            </fieldset>
+        {% endfor %}
     {% elseif selectedTab == 'ads' %}
         <p class="light">{{ 'After a paid order is fulfilled, a purchase event can be sent from the server to Meta and GA4. Credentials stay in .env.'|t('handoff-by-roogul') }}</p>
         <p class="warning">{{ 'Events are sent only for buyers whose consent cookie granted the marketing category when checkout started. Nothing is sent for anyone else, and the browser Pixel or Google tag must be gated by the same consent. The decision is stored on each order.'|t('handoff-by-roogul') }}</p>
@@ -729,4 +783,6 @@
 .shop-copy-row .text, .shop-copy-value { flex: 1; }
 .shop-copy-value { display: block; padding: 8px 10px; background: #f8fafc; border: 1px solid #e5e7eb; word-break: break-all; }
 .shop-event-list { margin: 8px 0; padding-left: 1.2rem; }
+.shop-ghl-account { margin: 16px 0; padding: 14px 16px 4px; border: 1px solid #e5e7eb; background: #fff; }
+.shop-ghl-account legend { padding: 0 6px; font-weight: 600; }
 {% endcss %}

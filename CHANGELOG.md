@@ -1,5 +1,15 @@
 # Release Notes for Handoff by ROOGUL
 
+## 1.5.0 - 2026-12-18
+
+CRM, cart checkout, and control-panel order tools. **Run migrations after updating** (`shop_order_lines.crmGhlAccountIds`). Add `checkout.session.expired` to the Stripe webhook endpoint.
+
+- **Multiple GoHighLevel accounts.** Under **Settings → CRM**, admins can add more than one GHL account (each with its own access-token env var, location, tags and optional pipeline). Paid orders sync to every enabled account by default. On the Digital Product field, when two or more accounts exist, a product can override that and choose specific accounts. Account targets and tags are snapshotted on the order line at purchase. Existing single-account settings migrate automatically into the first account.
+- **Cart email → Stripe.** The cart checkout form collects an email and sends it to Stripe as `customer_email` so Checkout is prefilled. Required when abandoned-checkout recovery is on.
+- **Checkout session expiry.** Under **Settings → Checkout**, choose how long a Stripe Checkout Session stays open (Stripe default 24 hours, or 30 minutes–24 hours). Sets `expires_at` on every new session.
+- **Abandoned checkout → GoHighLevel.** When enabled, `checkout.session.expired` upserts the buyer in every enabled GHL account and applies the abandoned tags (no opportunities). Respects CRM marketing-consent rules.
+- **Control panel order tools.** On an order’s edit page, admins with **Manage orders** can update the buyer email (used for resend and delivery emails; Stripe is unchanged). Anyone who can view orders can copy the buyer “your order” URL, and download any file on the order without using the buyer’s download credit. Admin downloads still watermark PDFs when watermarking is on. Expired or revoked grants remain downloadable for support.
+
 ## 1.4.2 - 2026-12-16
 
 - **Every PDF is watermarked.** A product with several PDFs stamps each of them, and an order with several products stamps every PDF on every product. 1.4.1 stamped only the first PDF on a product and served the rest as stored. Files that are not PDFs, PDFs over 25 MB, and PDFs that fail to stamp are still served as the original file. No migration.

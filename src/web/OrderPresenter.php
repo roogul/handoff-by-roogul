@@ -57,6 +57,7 @@ final class OrderPresenter
                 }
                 $extension = $asset?->getExtension();
                 $files[] = [
+                    'grantId' => is_array($grant) ? (int)$grant['id'] : 0,
                     'filename' => $asset?->getFilename() ?: 'Download',
                     'kind' => is_string($extension) && $extension !== '' ? strtoupper($extension) : '',
                     'sizeLabel' => $asset !== null ? $this->formatBytes((int)$asset->size) : '',

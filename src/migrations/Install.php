@@ -123,6 +123,7 @@ class Install extends Migration
                 'deliveryKind' => $this->string(16)->notNull()->defaultValue('download'),
                 'deliveryNote' => $this->text(),
                 'crmGhlTags' => $this->text(),
+                'crmGhlAccountIds' => $this->text(),
                 'dateCreated' => $this->dateTime()->notNull(),
                 'dateUpdated' => $this->dateTime()->notNull(),
                 'uid' => $this->uid(),

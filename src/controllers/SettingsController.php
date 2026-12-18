@@ -7,6 +7,7 @@ namespace roogul\handoff\controllers;
 use Craft;
 use craft\helpers\UrlHelper;
 use craft\web\Controller;
+use roogul\handoff\domain\GhlAccounts;
 use roogul\handoff\domain\SetupReadiness;
 use roogul\handoff\models\Settings;
 use roogul\handoff\Plugin;
@@ -55,6 +56,10 @@ class SettingsController extends Controller
         if ($tab === 'checkout') {
             $posted['allowPromotionCodes'] = (bool)($posted['allowPromotionCodes'] ?? false);
             $posted['cartOfferStep'] = (bool)($posted['cartOfferStep'] ?? false);
+            $posted['abandonedCheckoutEnabled'] = (bool)($posted['abandonedCheckoutEnabled'] ?? false);
+            if (isset($posted['checkoutSessionExpiryMinutes']) && $posted['checkoutSessionExpiryMinutes'] !== '') {
+                $posted['checkoutSessionExpiryMinutes'] = (int)$posted['checkoutSessionExpiryMinutes'];
+            }
         }
         if ($tab === 'downloads') {
             $posted['resetExpiryOnResend'] = (bool)($posted['resetExpiryOnResend'] ?? false);
@@ -63,9 +68,9 @@ class SettingsController extends Controller
         if ($tab === 'crm') {
             $posted['crmBrevoEnabled'] = (bool)($posted['crmBrevoEnabled'] ?? false);
             $posted['crmGhlEnabled'] = (bool)($posted['crmGhlEnabled'] ?? false);
-            $posted['crmGhlCreateOpportunity'] = (bool)($posted['crmGhlCreateOpportunity'] ?? false);
             $posted['crmCollectMarketingConsent'] = (bool)($posted['crmCollectMarketingConsent'] ?? false);
             $posted['crmRequireMarketingConsent'] = (bool)($posted['crmRequireMarketingConsent'] ?? false);
+            $posted['crmGhlAccounts'] = GhlAccounts::fromPosted($posted['crmGhlAccounts'] ?? []);
         }
         if ($tab === 'ads') {
             $posted['adsMetaEnabled'] = (bool)($posted['adsMetaEnabled'] ?? false);

@@ -11,6 +11,7 @@ use craft\helpers\DateTimeHelper;
 use DateTimeImmutable;
 use DateTimeInterface;
 use roogul\handoff\domain\CrmTags;
+use roogul\handoff\domain\GhlAccounts;
 use roogul\handoff\domain\Money;
 use roogul\handoff\domain\ProductKind;
 use roogul\handoff\domain\SaleSchedule;
@@ -28,6 +29,12 @@ class DigitalProduct extends Model
     public ?string $sessionNote = null;
     /** @var list<string> GoHighLevel tags added to the buyer's contact after purchase. */
     public array $crmGhlTags = [];
+    /**
+     * GoHighLevel account ids this product syncs to. Empty means every enabled account.
+     *
+     * @var list<string>
+     */
+    public array $crmGhlAccountIds = [];
     public ?int $price = null;
     public string $currency = 'GBP';
     /** @var list<int> */
@@ -90,6 +97,7 @@ class DigitalProduct extends Model
         $product->kind = ProductKind::normalise(is_string($value['kind'] ?? null) ? $value['kind'] : null);
         $product->sessionNote = self::nullableString($value['sessionNote'] ?? null);
         $product->crmGhlTags = CrmTags::fromStored($value['crmGhlTags'] ?? []);
+        $product->crmGhlAccountIds = GhlAccounts::normaliseIds($value['crmGhlAccountIds'] ?? []);
         $product->price = self::nullableInt($value['price'] ?? null);
         $product->currency = strtoupper((string)($value['currency'] ?? 'GBP'));
         $product->fileIds = self::idList($value['files'] ?? []);
@@ -133,6 +141,7 @@ class DigitalProduct extends Model
         $note = trim((string)($posted['sessionNote'] ?? ''));
         $product->sessionNote = $note !== '' ? $note : null;
         $product->crmGhlTags = CrmTags::fromString(is_string($posted['crmGhlTags'] ?? null) ? $posted['crmGhlTags'] : '');
+        $product->crmGhlAccountIds = GhlAccounts::normaliseIds($posted['crmGhlAccountIds'] ?? []);
         $rawPrice = trim((string)($posted['price'] ?? ''));
         if ($rawPrice !== '') {
             try {
@@ -400,6 +409,7 @@ class DigitalProduct extends Model
             'kind' => $this->kind,
             'sessionNote' => $this->sessionNote,
             'crmGhlTags' => $this->crmGhlTags,
+            'crmGhlAccountIds' => $this->crmGhlAccountIds,
             'price' => $this->price,
             'currency' => $this->currency,
             'files' => $this->fileIds,

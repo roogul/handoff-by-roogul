@@ -9,6 +9,7 @@ use craft\base\Model;
 use craft\helpers\App;
 use craft\models\Volume;
 use roogul\handoff\domain\ConsentCopy;
+use roogul\handoff\domain\GhlAccounts;
 use roogul\handoff\domain\Reference;
 use roogul\handoff\domain\StorefrontRoutes;
 use roogul\handoff\domain\WatermarkText;
@@ -22,6 +23,15 @@ class Settings extends Model
     public bool $allowPromotionCodes = true;
     /** Show the upsell offer step before checkout when buyers check out from the cart. */
     public bool $cartOfferStep = true;
+    /**
+     * Minutes until a Stripe Checkout Session expires (30–1440). Zero keeps Stripe’s default (24 hours).
+     * Expired sessions fire checkout.session.expired.
+     */
+    public int $checkoutSessionExpiryMinutes = 0;
+    /** On checkout.session.expired, upsert the buyer in GoHighLevel and apply abandonedCheckoutGhlTags. */
+    public bool $abandonedCheckoutEnabled = false;
+    /** Comma-separated GoHighLevel tags applied when an abandoned Checkout Session expires. */
+    public string $abandonedCheckoutGhlTags = '';
     /** Prefix prepended to new order references (e.g. RGL-, JP-, or blank). */
     public string $orderReferencePrefix = Reference::DEFAULT_PREFIX;
     /** 'random' (e.g. RGL-7K3F9Q) or 'incrementing' (e.g. RGL-0001). */
@@ -57,11 +67,24 @@ class Settings extends Model
     public string $crmBrevoListIds = '';
 
     public bool $crmGhlEnabled = false;
+    /**
+     * GoHighLevel accounts. Each has its own token, location, tags and optional pipeline.
+     * The flat crmGhl* fields below mirror the first account for older project config.
+     *
+     * @var list<array<string, mixed>>
+     */
+    public array $crmGhlAccounts = [];
+    /** @deprecated Mirrored from crmGhlAccounts[0] */
     public string $crmGhlAccessToken = '$GHL_ACCESS_TOKEN';
+    /** @deprecated Mirrored from crmGhlAccounts[0] */
     public string $crmGhlLocationId = '';
+    /** @deprecated Mirrored from crmGhlAccounts[0] */
     public string $crmGhlTags = '';
+    /** @deprecated Mirrored from crmGhlAccounts[0] */
     public bool $crmGhlCreateOpportunity = false;
+    /** @deprecated Mirrored from crmGhlAccounts[0] */
     public string $crmGhlPipelineId = '';
+    /** @deprecated Mirrored from crmGhlAccounts[0] */
     public string $crmGhlPipelineStageId = '';
 
     public bool $crmCollectMarketingConsent = false;
@@ -99,6 +122,7 @@ class Settings extends Model
             [[
                 'allowPromotionCodes',
                 'cartOfferStep',
+                'abandonedCheckoutEnabled',
                 'resetExpiryOnResend',
                 'pdfWatermarkEnabled',
                 'crmBrevoEnabled',
@@ -109,6 +133,9 @@ class Settings extends Model
                 'adsMetaEnabled',
                 'adsGa4Enabled',
             ], 'boolean'],
+            [['crmGhlAccounts'], 'validateGhlAccounts'],
+            [['checkoutSessionExpiryMinutes'], 'integer', 'min' => 0, 'max' => 1440],
+            [['checkoutSessionExpiryMinutes'], 'validateCheckoutSessionExpiryMinutes'],
             [['defaultDownloadLimit', 'defaultDownloadExpiryDays', 'consentTextVersion'], 'integer', 'min' => 1],
             [['storefrontRoutePrefix'], 'validateStorefrontRoutePrefix'],
             [['pdfWatermarkText'], 'validatePdfWatermarkText'],
@@ -143,6 +170,7 @@ class Settings extends Model
                 'crmGhlPipelineId',
                 'crmGhlPipelineStageId',
                 'crmMarketingConsentLabel',
+                'abandonedCheckoutGhlTags',
                 'adsMetaPixelId',
                 'adsMetaAccessToken',
                 'adsMetaTestEventCode',
@@ -167,11 +195,53 @@ class Settings extends Model
             [['privateVolumeUid'], 'validatePrivateVolume'],
             [['adminAlertRecipients'], 'validateRecipients'],
             [['crmBrevoApiKey'], 'validateOptionalEnvReference', 'when' => fn(self $m) => $m->crmBrevoEnabled],
-            [['crmGhlAccessToken'], 'validateOptionalEnvReference', 'when' => fn(self $m) => $m->crmGhlEnabled],
             [['crmBrevoListIds'], 'validateBrevoListIds'],
-            [['crmGhlLocationId'], 'required', 'when' => fn(self $m) => $m->crmGhlEnabled, 'message' => 'A GoHighLevel location ID is required when GHL is enabled.'],
-            [['crmGhlPipelineId'], 'required', 'when' => fn(self $m) => $m->crmGhlEnabled && $m->crmGhlCreateOpportunity, 'message' => 'A pipeline ID is required when opportunities are enabled.'],
         ];
+    }
+
+    public function validateCheckoutSessionExpiryMinutes(string $attribute): void
+    {
+        $minutes = (int)$this->checkoutSessionExpiryMinutes;
+        if ($minutes === 0) {
+            return;
+        }
+        if ($minutes < 30) {
+            $this->addError($attribute, Craft::t(
+                'handoff-by-roogul',
+                'Stripe requires at least 30 minutes. Use 0 for the default (24 hours), or 30–1440.',
+            ));
+        }
+    }
+
+    public function validateGhlAccounts(string $attribute): void
+    {
+        if (!$this->crmGhlEnabled) {
+            return;
+        }
+
+        $accounts = $this->ghlAccounts();
+        if ($accounts === []) {
+            $this->addError($attribute, Craft::t('handoff-by-roogul', 'Add at least one GoHighLevel account with a location ID when GHL is enabled.'));
+            return;
+        }
+
+        foreach ($accounts as $index => $account) {
+            $n = $index + 1;
+            if (trim((string)$account['locationId']) === '') {
+                $this->addError($attribute, Craft::t('handoff-by-roogul', 'Account {n}: a location ID is required.', ['n' => $n]));
+            }
+            $tokenRef = trim((string)$account['accessToken']);
+            if ($tokenRef === '') {
+                $this->addError($attribute, Craft::t('handoff-by-roogul', 'Account {n}: an access token environment variable is required.', ['n' => $n]));
+            } elseif ($this->parsedEnv($tokenRef) === null && str_starts_with($tokenRef, '$')) {
+                // Env var name is fine to store even if missing locally; only reject non-env plaintext secrets.
+            } elseif (!str_starts_with($tokenRef, '$')) {
+                $this->addError($attribute, Craft::t('handoff-by-roogul', 'Account {n}: use an environment variable, for example $GHL_ACCESS_TOKEN.', ['n' => $n]));
+            }
+            if (!empty($account['createOpportunity']) && trim((string)$account['pipelineId']) === '') {
+                $this->addError($attribute, Craft::t('handoff-by-roogul', 'Account {n}: a pipeline ID is required when opportunities are enabled.', ['n' => $n]));
+            }
+        }
     }
 
     public function validateStorefrontRoutePrefix(string $attribute): void
@@ -295,15 +365,21 @@ class Settings extends Model
         $this->privateVolumeUid = $this->blankToNull($this->privateVolumeUid);
         $this->crmBrevoApiKey = trim($this->crmBrevoApiKey);
         $this->crmBrevoListIds = trim($this->crmBrevoListIds);
-        $this->crmGhlAccessToken = trim($this->crmGhlAccessToken);
-        $this->crmGhlLocationId = trim($this->crmGhlLocationId);
-        $this->crmGhlTags = trim($this->crmGhlTags);
-        $this->crmGhlPipelineId = trim($this->crmGhlPipelineId);
-        $this->crmGhlPipelineStageId = trim($this->crmGhlPipelineStageId);
+        $this->crmGhlAccounts = GhlAccounts::hydrate($this->crmGhlAccounts, [
+            'accessToken' => $this->crmGhlAccessToken,
+            'locationId' => $this->crmGhlLocationId,
+            'tags' => $this->crmGhlTags,
+            'createOpportunity' => $this->crmGhlCreateOpportunity,
+            'pipelineId' => $this->crmGhlPipelineId,
+            'pipelineStageId' => $this->crmGhlPipelineStageId,
+        ]);
+        $this->mirrorPrimaryGhlAccount();
         $this->crmMarketingConsentLabel = trim($this->crmMarketingConsentLabel);
         if ($this->crmMarketingConsentLabel === '') {
             $this->crmMarketingConsentLabel = 'Email me about related products';
         }
+        $this->abandonedCheckoutGhlTags = trim($this->abandonedCheckoutGhlTags);
+        $this->checkoutSessionExpiryMinutes = max(0, min(1440, (int)$this->checkoutSessionExpiryMinutes));
         $this->adsMetaPixelId = trim($this->adsMetaPixelId);
         $this->adsMetaAccessToken = trim($this->adsMetaAccessToken);
         $this->adsMetaTestEventCode = trim($this->adsMetaTestEventCode);
@@ -316,6 +392,26 @@ class Settings extends Model
         }
 
         return parent::beforeValidate();
+    }
+
+    /**
+     * Unix timestamp for Checkout Session expires_at, or null to leave Stripe’s default (24 hours).
+     * Stripe allows 30 minutes to 24 hours from creation.
+     */
+    public function checkoutSessionExpiresAt(?int $now = null): ?int
+    {
+        $minutes = (int)$this->checkoutSessionExpiryMinutes;
+        if ($minutes < 30) {
+            return null;
+        }
+
+        return ($now ?? time()) + (min(1440, $minutes) * 60);
+    }
+
+    /** @return list<string> */
+    public function abandonedCheckoutGhlTagList(): array
+    {
+        return GhlAccounts::tagList($this->abandonedCheckoutGhlTags);
     }
 
     public function parsedSecretKey(): ?string
@@ -335,7 +431,81 @@ class Settings extends Model
 
     public function parsedCrmGhlAccessToken(): ?string
     {
-        return $this->parsedEnv($this->crmGhlAccessToken);
+        $accounts = $this->ghlAccounts();
+        $token = $accounts[0]['accessToken'] ?? $this->crmGhlAccessToken;
+
+        return $this->parsedEnv((string)$token);
+    }
+
+    /**
+     * Effective GHL accounts (stored list, or the legacy single account when the list is empty).
+     *
+     * @return list<array{
+     *   id: string,
+     *   label: string,
+     *   accessToken: string,
+     *   locationId: string,
+     *   tags: string,
+     *   createOpportunity: bool,
+     *   pipelineId: string,
+     *   pipelineStageId: string
+     * }>
+     */
+    public function ghlAccounts(): array
+    {
+        return GhlAccounts::hydrate($this->crmGhlAccounts, [
+            'accessToken' => $this->crmGhlAccessToken,
+            'locationId' => $this->crmGhlLocationId,
+            'tags' => $this->crmGhlTags,
+            'createOpportunity' => $this->crmGhlCreateOpportunity,
+            'pipelineId' => $this->crmGhlPipelineId,
+            'pipelineStageId' => $this->crmGhlPipelineStageId,
+        ]);
+    }
+
+    /**
+     * Accounts for the settings form: existing ones plus one blank row to add another.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function ghlAccountsForForm(): array
+    {
+        $accounts = $this->ghlAccounts();
+        $accounts[] = [
+            'id' => '',
+            'label' => '',
+            'accessToken' => '$GHL_ACCESS_TOKEN',
+            'locationId' => '',
+            'tags' => '',
+            'createOpportunity' => false,
+            'pipelineId' => '',
+            'pipelineStageId' => '',
+        ];
+
+        return $accounts;
+    }
+
+    /** Keeps the legacy flat GHL fields in step with the first account. */
+    private function mirrorPrimaryGhlAccount(): void
+    {
+        $primary = $this->crmGhlAccounts[0] ?? null;
+        if (!is_array($primary)) {
+            $this->crmGhlAccessToken = '$GHL_ACCESS_TOKEN';
+            $this->crmGhlLocationId = '';
+            $this->crmGhlTags = '';
+            $this->crmGhlCreateOpportunity = false;
+            $this->crmGhlPipelineId = '';
+            $this->crmGhlPipelineStageId = '';
+
+            return;
+        }
+
+        $this->crmGhlAccessToken = trim((string)($primary['accessToken'] ?? '$GHL_ACCESS_TOKEN'));
+        $this->crmGhlLocationId = trim((string)($primary['locationId'] ?? ''));
+        $this->crmGhlTags = trim((string)($primary['tags'] ?? ''));
+        $this->crmGhlCreateOpportunity = (bool)($primary['createOpportunity'] ?? false);
+        $this->crmGhlPipelineId = trim((string)($primary['pipelineId'] ?? ''));
+        $this->crmGhlPipelineStageId = trim((string)($primary['pipelineStageId'] ?? ''));
     }
 
     public function parsedAdsMetaAccessToken(): ?string

@@ -8,6 +8,7 @@ use Craft;
 use craft\base\Component;
 use craft\elements\Entry;
 use roogul\handoff\domain\CartRules;
+use roogul\handoff\domain\CheckoutEmail;
 use roogul\handoff\domain\Money;
 use roogul\handoff\domain\OfferSelection;
 use roogul\handoff\domain\ProductKind;
@@ -26,6 +27,8 @@ class Cart extends Component
 {
     private const SESSION_KEY = 'handoff-by-roogul:cart';
     private const PENDING_KEY = 'handoff-by-roogul:cart-pending';
+    /** Email collected on the cart, kept through the offer step into Stripe Checkout. */
+    private const EMAIL_KEY = 'handoff-by-roogul:checkout-email';
     /** Signed (Craft cookie validation), HttpOnly, one day. Holds session ID => claim time. */
     private const THANKS_COOKIE = 'handoff_thanks';
 
@@ -231,6 +234,26 @@ class Cart extends Component
         $currency ??= Plugin::getInstance()->getSettings()->currency;
 
         return ['amount' => $amount, 'total' => Money::format($amount, (string)$currency)];
+    }
+
+    /**
+     * Stores the cart checkout email for the offer step and Stripe customer_email.
+     * Pass null to clear.
+     */
+    public function rememberCheckoutEmail(?string $email): void
+    {
+        $session = Craft::$app->getSession();
+        $normalised = CheckoutEmail::normalise($email);
+        if ($normalised === null) {
+            $session->remove(self::EMAIL_KEY);
+            return;
+        }
+        $session->set(self::EMAIL_KEY, $normalised);
+    }
+
+    public function checkoutEmail(): ?string
+    {
+        return CheckoutEmail::normalise(Craft::$app->getSession()->get(self::EMAIL_KEY));
     }
 
     /**

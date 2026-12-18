@@ -17,6 +17,7 @@ use roogul\handoff\domain\ConsentCopy;
 use roogul\handoff\domain\ConsentDecision;
 use roogul\handoff\domain\CrmTags;
 use roogul\handoff\domain\DbRetry;
+use roogul\handoff\domain\GhlAccounts;
 use roogul\handoff\domain\OrderEffects;
 use roogul\handoff\domain\ProductKind;
 use roogul\handoff\domain\RateLimit;
@@ -192,6 +193,7 @@ class Orders extends Component
                     $item['kind'],
                     $item['note'],
                     $item['crmGhlTags'],
+                    $item['crmGhlAccountIds'],
                 );
                 if ($fulfilDownloads && $item['product'] instanceof DigitalProduct && $item['fileIds'] !== []) {
                     Plugin::getInstance()->downloads->createGrantsForLine($line, $item['product'], $item['fileIds']);
@@ -441,7 +443,7 @@ class Orders extends Component
     }
 
     /**
-     * @return list<array{entry: ?Entry, product: ?DigitalProduct, fileIds: list<int>, kind: string, note: ?string, crmGhlTags: list<string>, amount: ?int, title: string}>
+     * @return list<array{entry: ?Entry, product: ?DigitalProduct, fileIds: list<int>, kind: string, note: ?string, crmGhlTags: list<string>, crmGhlAccountIds: list<string>, amount: ?int, title: string}>
      */
     private function resolveLineItems(CheckoutSessionData $session): array
     {
@@ -464,6 +466,7 @@ class Orders extends Component
                 'kind' => $product instanceof DigitalProduct ? $product->kind : ProductKind::DOWNLOAD,
                 'note' => $product instanceof DigitalProduct ? $product->sessionNote : null,
                 'crmGhlTags' => $product instanceof DigitalProduct ? $product->crmGhlTags : [],
+                'crmGhlAccountIds' => $product instanceof DigitalProduct ? $product->crmGhlAccountIds : [],
                 'amount' => $session->lineAmount ?? $product?->price,
                 'title' => $entry?->title ?: ($session->lineDescription ?: 'Digital product'),
             ]];
@@ -487,6 +490,7 @@ class Orders extends Component
                 'kind' => $product instanceof DigitalProduct ? $product->kind : ProductKind::DOWNLOAD,
                 'note' => $product instanceof DigitalProduct ? $product->sessionNote : null,
                 'crmGhlTags' => $product instanceof DigitalProduct ? $product->crmGhlTags : [],
+                'crmGhlAccountIds' => $product instanceof DigitalProduct ? $product->crmGhlAccountIds : [],
                 'amount' => $line->amount ?? $product?->price,
                 'title' => $entry?->title ?: ($line->description ?: 'Digital product'),
             ];
@@ -701,7 +705,11 @@ class Orders extends Component
         return $next;
     }
 
-    /** @param list<int> $fileIds */
+    /**
+     * @param list<int> $fileIds
+     * @param list<string> $crmGhlTags
+     * @param list<string> $crmGhlAccountIds
+     */
     private function writeLine(
         Order $order,
         ?Entry $entry,
@@ -712,6 +720,7 @@ class Orders extends Component
         string $kind = ProductKind::DOWNLOAD,
         ?string $note = null,
         array $crmGhlTags = [],
+        array $crmGhlAccountIds = [],
     ): OrderLineRecord {
         $line = new OrderLineRecord();
         $line->orderId = (int)$order->id;
@@ -721,8 +730,9 @@ class Orders extends Component
         $line->fileAssetIds = json_encode(array_values($fileIds)) ?: '[]';
         $line->deliveryKind = ProductKind::normalise($kind);
         $line->deliveryNote = $note;
-        // Snapshot the CRM tags at purchase so later product edits don't change past orders.
+        // Snapshot CRM tags and GHL account targets at purchase so later edits don't change past orders.
         $line->crmGhlTags = json_encode(CrmTags::fromStored($crmGhlTags)) ?: '[]';
+        $line->crmGhlAccountIds = json_encode(GhlAccounts::normaliseIds($crmGhlAccountIds)) ?: '[]';
         $line->save(false);
 
         return $line;

@@ -28,6 +28,12 @@ final class WebhookMapper
                 $event->type,
                 sessionId: isset($object->id) ? (string)$object->id : null,
             ),
+            'checkout.session.expired' => new MappedWebhook(
+                MappedWebhook::ABANDONED,
+                $event->id,
+                $event->type,
+                sessionId: isset($object->id) ? (string)$object->id : null,
+            ),
             'charge.refunded' => new MappedWebhook(
                 MappedWebhook::REFUND,
                 $event->id,

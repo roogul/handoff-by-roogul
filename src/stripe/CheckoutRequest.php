@@ -25,6 +25,10 @@ final class CheckoutRequest
         public readonly ?int $adConsentAt = null,
         /** Synced Stripe Coupon ID for a matched cart bundle discount. */
         public readonly ?string $stripeCouponId = null,
+        /** Prefills Stripe Checkout when set (cart email). */
+        public readonly ?string $customerEmail = null,
+        /** Unix seconds; null leaves Stripe’s default session lifetime. */
+        public readonly ?int $expiresAt = null,
     ) {
     }
 

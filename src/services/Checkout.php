@@ -7,6 +7,7 @@ namespace roogul\handoff\services;
 use Craft;
 use craft\base\Component;
 use craft\elements\Entry;
+use roogul\handoff\domain\CheckoutEmail;
 use roogul\handoff\domain\ConsentCopy;
 use roogul\handoff\domain\ProductKind;
 use roogul\handoff\errors\NotPurchasableException;
@@ -53,9 +54,10 @@ class Checkout extends Component
      * @param list<int> $entryIds
      * @return array{type: 'offer'|'checkout', url: string}
      */
-    public function startCart(array $entryIds, bool $marketingOptIn = false): array
+    public function startCart(array $entryIds, bool $marketingOptIn = false, ?string $customerEmail = null): array
     {
         $settings = Plugin::getInstance()->getSettings();
+        $email = $this->resolveCartEmail($customerEmail);
         $entries = $this->requireCartEntries($entryIds);
         if ($settings->cartOfferStep && Plugin::getInstance()->cart->upsellsFor($entries) !== []) {
             $params = ['cart' => '1'];
@@ -71,7 +73,7 @@ class Checkout extends Component
 
         return [
             'type' => 'checkout',
-            'url' => $this->createCartSession($entryIds, [], $marketingOptIn),
+            'url' => $this->createCartSession($entryIds, [], $marketingOptIn, $email),
         ];
     }
 
@@ -90,6 +92,7 @@ class Checkout extends Component
             $upsells,
             $marketingOptIn,
             $entry->getUrl() ?: Craft::$app->getSites()->getCurrentSite()->getBaseUrl(),
+            null,
         );
     }
 
@@ -100,16 +103,22 @@ class Checkout extends Component
      * @param list<int> $entryIds
      * @param list<int> $selectedUpsellIds
      */
-    public function createCartSession(array $entryIds, array $selectedUpsellIds = [], bool $marketingOptIn = false): string
-    {
+    public function createCartSession(
+        array $entryIds,
+        array $selectedUpsellIds = [],
+        bool $marketingOptIn = false,
+        ?string $customerEmail = null,
+    ): string {
         $entries = $this->requireCartEntries($entryIds);
         $upsells = Plugin::getInstance()->cart->resolveUpsells($entries, $selectedUpsellIds);
+        $email = $this->resolveCartEmail($customerEmail);
 
         return $this->checkoutFor(
             $entries,
             $upsells,
             $marketingOptIn,
             Plugin::getInstance()->storefrontUrl('cart'),
+            $email,
         );
     }
 
@@ -120,8 +129,14 @@ class Checkout extends Component
      * @param non-empty-list<Entry> $entries
      * @param list<Entry> $upsells
      */
-    private function checkoutFor(array $entries, array $upsells, bool $marketingOptIn, string $cancelUrl): string
-    {
+    private function checkoutFor(
+        array $entries,
+        array $upsells,
+        bool $marketingOptIn,
+        string $cancelUrl,
+        ?string $customerEmail,
+    ): string {
+
         $primary = $entries[0];
         $backUrl = $primary->getUrl() ?: Craft::$app->getSites()->getCurrentSite()->getBaseUrl();
         $settings = Plugin::getInstance()->getSettings();
@@ -205,6 +220,8 @@ class Checkout extends Component
             adConsent: $adContext->consent,
             adConsentAt: $adContext->consentAt,
             stripeCouponId: $discount?->stripeCouponId,
+            customerEmail: $customerEmail,
+            expiresAt: $settings->checkoutSessionExpiresAt(),
         );
 
         $params = (new CheckoutSessionBuilder())->params($request);
@@ -224,13 +241,46 @@ class Checkout extends Component
             );
         }
 
-        Plugin::getInstance()->cart->rememberCheckout(
+        $cart = Plugin::getInstance()->cart;
+        $cart->rememberCheckout(
             (string)$session->id,
             array_map(static fn($line) => $line->entryId, $lines),
         );
+        // Email has been handed to Stripe; don't keep it in the browser session.
+        $cart->rememberCheckoutEmail(null);
         Plugin::getInstance()->ads->rememberContext((string)$session->id, $adContext);
 
         return $session->url;
+    }
+
+    /**
+     * Remembers a valid cart email and enforces it when abandoned checkout recovery is on.
+     */
+    private function resolveCartEmail(?string $customerEmail): ?string
+    {
+        $cart = Plugin::getInstance()->cart;
+        $email = CheckoutEmail::normalise($customerEmail) ?? $cart->checkoutEmail();
+        $settings = Plugin::getInstance()->getSettings();
+
+        if ($email !== null && !CheckoutEmail::isValid($email)) {
+            throw new NotPurchasableException(
+                Craft::t('handoff-by-roogul', 'Enter a valid email address.'),
+                Plugin::getInstance()->storefrontUrl('cart'),
+            );
+        }
+
+        if ($settings->abandonedCheckoutEnabled && ($email === null || !CheckoutEmail::isValid($email))) {
+            throw new NotPurchasableException(
+                Craft::t('handoff-by-roogul', 'Enter your email address to continue to checkout.'),
+                Plugin::getInstance()->storefrontUrl('cart'),
+            );
+        }
+
+        if ($email !== null) {
+            $cart->rememberCheckoutEmail($email);
+        }
+
+        return $email;
     }
 
     /**

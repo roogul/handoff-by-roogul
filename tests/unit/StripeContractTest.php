@@ -239,6 +239,14 @@ final class StripeContractTest extends TestCase
         ]));
         self::assertSame(MappedWebhook::LOG, $failed->action);
 
+        $expired = $mapper->map(Event::constructFrom([
+            'id' => 'evt_expired',
+            'type' => 'checkout.session.expired',
+            'data' => ['object' => ['id' => 'cs_expired']],
+        ]));
+        self::assertSame(MappedWebhook::ABANDONED, $expired->action);
+        self::assertSame('cs_expired', $expired->sessionId);
+
         $dispute = $mapper->map(Event::constructFrom([
             'id' => 'evt_4',
             'type' => 'charge.dispute.created',
@@ -246,6 +254,48 @@ final class StripeContractTest extends TestCase
         ]));
         self::assertSame(MappedWebhook::DISPUTE, $dispute->action);
         self::assertSame('pi_3', $dispute->paymentIntentId);
+    }
+
+    public function testCheckoutSessionPrefillsEmailAndExpiry(): void
+    {
+        $expires = time() + 3600;
+        $params = (new CheckoutSessionBuilder())->params(new CheckoutRequest(
+            lines: [new CheckoutLine('price_123', 9)],
+            entryId: 9,
+            siteId: 1,
+            consentMessage: 'waiver',
+            consentTextVersion: '1',
+            successUrl: 'https://example.test/ok?session_id={CHECKOUT_SESSION_ID}',
+            cancelUrl: 'https://example.test/cart',
+            allowPromotionCodes: true,
+            customerEmail: 'buyer@example.com',
+            expiresAt: $expires,
+        ));
+
+        self::assertSame('buyer@example.com', $params['customer_email']);
+        self::assertSame($expires, $params['expires_at']);
+    }
+
+    public function testCheckoutSessionDataReadsPrefillEmail(): void
+    {
+        $data = CheckoutSessionData::fromStripeObject(\Stripe\Checkout\Session::constructFrom([
+            'id' => 'cs_prefill',
+            'payment_status' => 'unpaid',
+            'currency' => 'gbp',
+            'amount_subtotal' => 1000,
+            'amount_total' => 1000,
+            'customer_email' => 'Prefill@Example.com',
+            'total_details' => ['amount_tax' => 0],
+            'metadata' => [
+                'craftEntryId' => '1',
+                'craftSiteId' => '1',
+                'consentTextVersion' => '1',
+                'craftEntryIds' => '1',
+            ],
+            'line_items' => ['data' => [], 'has_more' => false],
+        ]));
+
+        self::assertSame('prefill@example.com', $data->email);
     }
 
     public function testWebhookVerifierRejectsABadSignature(): void

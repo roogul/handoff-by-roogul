@@ -10,6 +10,7 @@ final class MappedWebhook
     public const LOG = 'log';
     public const REFUND = 'refund';
     public const DISPUTE = 'dispute';
+    public const ABANDONED = 'abandoned';
     public const IGNORE = 'ignore';
 
     public function __construct(
